@@ -16,7 +16,8 @@ class Games(unittest.TestCase):
         self.state = self.send("a", "create")
         self.code = self.state["id"]
         self.assertTrue(self.state["waiting"])
-        self.state = self.send("b", "join")
+        with patch("main.secrets.randbelow", return_value=0):
+            self.state = self.send("b", "join")
         self.assertEqual("black", self.state["side"])
 
     def send(self, player, action, move="", status=200, **extra):
@@ -30,6 +31,30 @@ class Games(unittest.TestCase):
     def moves(self, sequence):
         for m in sequence.split():
             self.state = self.send("a" if self.state["turn"]=="white" else "b", "move", m)
+
+    def test_guest_white(self):
+        self.state = self.send("a", "create")
+        self.code = self.state["id"]
+        with patch("main.secrets.randbelow", return_value=1):
+            self.state = self.send("b", "join")
+        self.assertEqual("white", self.state["side"])
+        self.assertEqual("black", self.send("a", "join")["side"])
+        self.send("a", "move", "e2e4", 409)
+        self.state = self.send("b", "move", "e2e4")
+        self.assertEqual("white", self.send("b", "join")["side"])
+
+    def test_rematch(self):
+        self.moves("e2e4")
+        self.send("b", "rematch", status=422)
+        self.state = self.send("b", "resign")
+        with patch("main.secrets.randbelow", return_value=1):
+            new = self.send("a", "rematch")
+        self.assertEqual("black", new["side"])
+        self.assertEqual([], new["history"])
+        self.assertIsNone(new["result"])
+        self.assertEqual(self.state["expires"], new["expires"])
+        self.assertEqual("white", self.send("b", "sync")["side"])
+        self.send("b", "rematch", status=409)
 
     def test_protection(self):
         self.send("c", "join", status=403)

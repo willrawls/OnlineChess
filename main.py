@@ -48,6 +48,11 @@ class Action(BaseModel):
     move: str = Field(default="", max_length=5)
 
 
+def assign_colors(room):
+    if secrets.randbelow(2):
+        room["white"], room["black"] = room["black"], room["white"]
+
+
 def position(room):
     board = chess.Board()
     history = []
@@ -122,19 +127,25 @@ def game(req: Action, x_player: str = Header(pattern="^[a-f0-9]{64}$")):
             if room["black"] or req.action != "join":
                 raise HTTPException(403, "This session is reserved for its two players.")
             room["black"] = player
+            assign_colors(room)
             changed = True
         elif req.action == "sync" and room["version"] == req.version:
             return {"unchanged": True}
         elif req.action not in ("join", "sync", "create"):
             if req.version != room["version"]:
                 raise HTTPException(409, "Position changed. Try again.")
-            play(room, req, side)
+            if req.action == "rematch" and room["result"]:
+                room.update(moves=[], result=None, offer=None)
+                assign_colors(room)
+            else:
+                play(room, req, side)
             changed = True
         if changed:
             room["version"] += 1
             db.execute("UPDATE rooms SET data=? WHERE id=?", (json.dumps(room), code))
 
     board, history = position(room)
+    side = "white" if player == room["white"] else "black"
     active = bool(room["black"]) and not room["result"]
     turn = "white" if board.turn else "black"
     mine = active and side == turn

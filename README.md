@@ -2,8 +2,11 @@
 
 [Play online](https://onlinechess-production-62a22e0a.up.railway.app) · Untimed standard chess for two browsers.
 
-Choose **New game** for White. Share the link or eight-character ID privately.
-The first other browser to join gets Black. Save the link and use the same browser profile to resume.
+Click **New** beside the board and share the link or eight-character ID privately.
+The server randomly assigns White when the second player joins.
+During play, New creates a separate session. Use Back to return to the original game.
+After a game ends, New starts a rematch with freshly randomized colors in the same session.
+The original seven-day deadline still applies. Save the link and use the same browser profile to resume.
 The browser holds a random player key in local storage. Clearing it forfeits access.
 There are no accounts, spectators, clocks or computer opponents.
 

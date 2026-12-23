@@ -10,7 +10,12 @@
 <main>
 <section class="table">
 <div class="player"><img id="topPiece" src="/bK.svg" alt=""><b id="top">Black</b><small id="topStatus"></small></div>
+<div class="board-row">
+<div class="rail" role="group" aria-label="Game controls">
+<button id="new" title="Start a new game"><span aria-hidden="true">+</span>New</button>
+</div>
 <div id="board" aria-label="Chessboard"></div>
+</div>
 <div class="player"><img id="bottomPiece" src="/wK.svg" alt=""><b id="bottom">White</b><small id="bottomStatus"></small></div>
 </section>
 <aside>
@@ -38,7 +43,7 @@
 <div id="error" role="alert"></div>
 </aside>
 </main>
-<dialog id="guide"><h2>Playing together</h2><p>Choose New game to play White. Send your friend the link or session ID. They join as Black from a different browser or device.</p><p>Keep your link and return in the same browser. Clearing site data loses your seat. Anyone with the ID can claim an open seat.</p><p>Tap a piece to see legal moves, then tap a destination. To castle, move the king two squares. Choose a piece when promoting a pawn.</p><p>Offer a draw on your turn, then move. Your opponent can accept or continue playing. Games disappear seven days after creation.</p><form method="dialog"><button>Got it</button></form></dialog>
+<dialog id="guide"><h2>Playing together</h2><p>Choose New and share the link or session ID. When your friend joins, either player has an equal chance to play White. After the game, New starts a rematch in the same session with colors drawn again.</p><p>Keep your link and return in the same browser. Clearing site data loses your seat. Anyone with the ID can claim an open seat.</p><p>Tap a piece to see legal moves, then tap a destination. To castle, move the king two squares. Choose a piece when promoting a pawn.</p><p>Offer a draw on your turn, then move. Your opponent can accept or continue playing. Games disappear seven days after creation.</p><form method="dialog"><button>Got it</button></form></dialog>
 <dialog id="promotion"><h2>Promote pawn</h2><div class="row" id="choices"></div></dialog>
 <script src="/app.js"></script>
 </html>

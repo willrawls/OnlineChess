@@ -70,17 +70,18 @@ function render(s) {
   const other = s.side==="white"?"black":"white";
   const mine = s.turn === s.side;
   $("top").textContent = s.waiting ? "Open seat" : title(other);
-  $("bottom").textContent = title(s.side)+" · You";
+  $("bottom").textContent = s.waiting ? "You" : title(s.side)+" · You";
+  $("topPiece").hidden = $("bottomPiece").hidden = s.waiting;
   $("topPiece").src = "/"+other[0]+"K.svg";
   $("bottomPiece").src = "/"+s.side[0]+"K.svg";
   $("topStatus").textContent = !mine && !s.result ? "●  To move" : "";
   $("bottomStatus").textContent = mine && !s.waiting && !s.result ? "●  To move" : "";
-  $("role").textContent = "YOU PLAY "+s.side.toUpperCase();
+  $("role").textContent = s.waiting ? "COLORS PENDING" : "YOU PLAY "+s.side.toUpperCase();
   $("status").textContent = s.result || (s.waiting ? "Waiting for a friend" :
     (mine ? "Your move" : title(other)+" to move") + (s.check ? " · Check" : ""));
   $("copy").textContent = s.id;
   $("copy").title = "Copy session ID";
-  $("notice").textContent = s.waiting ? "Share the link or ID. Your friend will play Black." :
+  $("notice").textContent = s.waiting ? "Share the link or ID. White is chosen at random when your friend joins." :
     s.result ? "" : s.offer === other ? "Draw offered. Accept or move to decline." :
     s.offer ? "Draw offered." : mine ? "Select a piece to see legal moves." : "Waiting for your opponent.";
   $("actions").hidden = s.waiting;
@@ -90,6 +91,7 @@ function render(s) {
   $("draw").textContent = s.offer === other ? "Accept draw" : "Offer draw";
   $("resign").hidden = !!s.result;
   $("claim").hidden = !s.claim;
+  $("new").title = s.result ? "Start a rematch with random colors" : "Start a new session";
   $("again").hidden = !s.result;
   $("expires").textContent = "Expires "+new Date(s.expires*1000).toLocaleString();
   board();
@@ -118,6 +120,7 @@ async function request(action, move="", id=state?.id) {
     }
     if (disconnected) $("error").textContent = "";
     disconnected = false;
+    if (action === "create" && state) history.pushState(null, "", "/");
     if (!data.unchanged && (!poll || data.version > state.version)) render(data);
   } catch {
     disconnected = true;
@@ -128,7 +131,10 @@ async function request(action, move="", id=state?.id) {
   }
 }
 
-$("create").onclick = $("again").onclick = ()=>request("create","",undefined);
+$("new").onclick = $("create").onclick = $("again").onclick = ()=>{
+  if (state?.result) return request("rematch");
+  request("create");
+};
 $("help").onclick = ()=>$("guide").showModal();
 $("resign").onclick = ()=>{ if(confirm("Resign this game?")) request("resign"); };
 $("draw").onclick = ()=>request(state.offer ? "accept" : "offer");
@@ -155,7 +161,7 @@ if (/^[A-Z2-9]{8}$/.test(code)) {
   if (localStorage.getItem("joined:"+code)) request("join","",code);
   else {
     $("join").className = "primary";
-    $("join").textContent = "Join as Black →";
+    $("join").textContent = "Join game →";
     $("join").focus();
   }
 }
