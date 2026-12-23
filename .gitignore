@@ -1,0 +1,6 @@
+.deps/
+.tools/
+__pycache__/
+*.db*
+.env*
+.railway/

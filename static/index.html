@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OnlineChess · Play a friend</title>
+<link rel="icon" href="/wN.svg">
+<link rel="stylesheet" href="/style.css">
+<header><nav><a href="/" class="brand"><img src="/wN.svg" alt="">Online<span>Chess</span></a>
+<button id="help">How to play</button></nav></header>
+<main>
+<section class="table">
+<div class="player"><img id="topPiece" src="/bK.svg" alt=""><b id="top">Black</b><small id="topStatus"></small></div>
+<div id="board" aria-label="Chessboard"></div>
+<div class="player"><img id="bottomPiece" src="/wK.svg" alt=""><b id="bottom">White</b><small id="bottomStatus"></small></div>
+</section>
+<aside>
+<section id="lobby">
+<div class="eyebrow">● &nbsp; ONLINE MULTIPLAYER</div>
+<h1>Play a friend</h1>
+<p>Start a game and share the session ID, or join a friend’s board.</p>
+<button class="primary" id="create"><span>＋</span> New game</button>
+<div class="divider">or join a game</div>
+<form><label for="code">Session ID</label>
+<input id="code" placeholder="Enter session ID" required autocomplete="off" maxlength="12" spellcheck="false">
+<button id="join">Join game &nbsp; →</button></form>
+<div class="note">◷ &nbsp; Untimed &nbsp; · &nbsp; Sessions last 7 days</div>
+</section>
+<section id="room" hidden>
+<div class="eyebrow" id="role"></div>
+<h2 id="status" aria-live="polite"></h2>
+<label>Session ID</label><div class="share"><button id="copy"></button><button id="link">Copy link</button></div>
+<p id="notice"></p>
+<div id="actions"><label>Moves</label><div id="history"></div>
+<div class="row"><button id="draw">Offer draw</button><button id="claim" hidden>Claim draw</button><button id="resign">Resign</button></div></div>
+<button class="primary" id="again" hidden>New game</button>
+<div class="note" id="expires"></div>
+</section>
+<div id="error" role="alert"></div>
+</aside>
+</main>
+<dialog id="guide"><h2>Playing together</h2><p>Choose New game to play White. Send your friend the link or session ID. They join as Black from a different browser or device.</p><p>Keep your link and return in the same browser. Clearing site data loses your seat. Anyone with the ID can claim an open seat.</p><p>Tap a piece to see legal moves, then tap a destination. To castle, move the king two squares. Choose a piece when promoting a pawn.</p><p>Offer a draw on your turn, then move. Your opponent can accept or continue playing. Games disappear seven days after creation.</p><form method="dialog"><button>Got it</button></form></dialog>
+<dialog id="promotion"><h2>Promote pawn</h2><div class="row" id="choices"></div></dialog>
+<script src="/app.js"></script>
+</html>
