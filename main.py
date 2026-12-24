@@ -19,6 +19,7 @@ WEEK = 7 * 86400
 def cleanup():
     with closing(sqlite3.connect(DB)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, expires INTEGER, data TEXT)")
+        db.execute("CREATE TABLE IF NOT EXISTS names (id TEXT PRIMARY KEY, label TEXT, owner TEXT)")
         db.execute("DELETE FROM rooms WHERE expires <= ?", (time.time(),))
 
 
@@ -42,9 +43,11 @@ app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
 
 
 class Action(BaseModel):
-    id: str = Field(default="", pattern="^[A-Z2-9]{8}$")
+    id: str = Field(default="", pattern="^[a-zA-Z0-9]{3,20}$")
+    name: str = Field(default="", pattern="^[a-zA-Z0-9]{3,20}$")
     action: str = "sync"
     version: int = -1
+    revision: int = 0
     move: str = Field(default="", max_length=5)
 
 
@@ -63,10 +66,56 @@ def position(room):
     return board, history
 
 
+def preview(board, side, queue):
+    # Skip unknown opponent turns without inheriting an en passant right.
+    future = board.copy(stack=False)
+    for uci in [*queue, None]:
+        future.turn = side == "white"
+        future.ep_square = None
+        legal = {m.uci(): m for m in future.legal_moves
+                 if m.to_square != future.king(not future.turn)}
+        if uci is None:
+            return future, list(legal) if len(queue) < 2 else []
+        if uci not in legal:
+            return None, []
+        future.push(legal[uci])
+
+
+def apply_move(room, board, move):
+    side = "white" if board.turn else "black"
+    board.push(move)
+    room["moves"].append(move.uci())
+    if room["offer"] != side:
+        room["offer"] = None
+    outcome = board.outcome()
+    if outcome:
+        reason = outcome.termination.name.lower().replace("_", " ")
+        winner = "White" if outcome.winner else "Black"
+        room["result"] = "Draw · " + reason if outcome.winner is None else winner + " wins by " + reason
+
+
 def play(room, req, side):
     if room["result"] or not room["black"]:
         raise HTTPException(409, "Game is not active.")
     board, _ = position(room)
+    queues = room.setdefault("queues", {})
+    if req.action in ("premove", "cancel"):
+        if board.turn == (side == "white"):
+            raise HTTPException(409, "It is your turn.")
+        revisions = room.setdefault("revisions", {})
+        if req.revision != revisions.get(side, 0):
+            raise HTTPException(409, "Queue changed. Try again.")
+        queue = queues.setdefault(side, [])
+        if req.action == "cancel":
+            queue.clear()
+        else:
+            _, choices = preview(board, side, queue)
+            if req.move not in choices:
+                raise HTTPException(422, "Invalid premove or queue full.")
+            queue.append(req.move)
+        revisions[side] = req.revision + 1
+        room["cancelled"] = None
+        return
     if req.action == "resign":
         room["result"] = ("Black" if side == "white" else "White") + " wins by resignation"
         return
@@ -86,15 +135,49 @@ def play(room, req, side):
     legal = {m.uci(): m for m in board.legal_moves}
     if req.action != "move" or req.move not in legal:
         raise HTTPException(422, "Illegal move or action.")
-    board.push(legal[req.move])
-    room["moves"].append(req.move)
-    if room["offer"] != side:
-        room["offer"] = None
-    outcome = board.outcome()
-    if outcome:
-        reason = outcome.termination.name.lower().replace("_", " ")
-        winner = "White" if outcome.winner else "Black"
-        room["result"] = "Draw · " + reason if outcome.winner is None else winner + " wins by " + reason
+    room["cancelled"] = None
+    apply_move(room, board, legal[req.move])
+    other = "black" if side == "white" else "white"
+    queue = queues.get(other)
+    if queue and not room["result"]:
+        move = chess.Move.from_uci(queue.pop(0))
+        if board.is_legal(move):
+            apply_move(room, board, move)
+            if not queue or preview(board, other, queue)[0] is not None:
+                return
+        queue.clear()
+        room["cancelled"] = other
+
+
+def open_room(db, req, player):
+    code = (req.name if req.action == "create" else req.id).upper()
+    now = time.time()
+    if req.action == "create" and not code:
+        while True:
+            code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(8))
+            if not db.execute("SELECT id FROM names WHERE id=? UNION SELECT id FROM rooms WHERE id=?",
+                              (code, code)).fetchone():
+                break
+    name = db.execute("SELECT label,owner FROM names WHERE id=?", (code,)).fetchone()
+    if req.action == "restore" and (not name or name[1] != player):
+        raise HTTPException(403, "This private key does not match the name.")
+    row = db.execute("SELECT expires,data FROM rooms WHERE id=? AND expires>?", (code, now)).fetchone()
+    if row:
+        if req.action == "create" and not (name and name[1] == player):
+            raise HTTPException(409, "ID in use. Join the existing session instead.")
+        return code, row[0], json.loads(row[1])
+    if req.action != "create" and not (req.action in ("join", "restore") and name and name[1] == player):
+        raise HTTPException(404, "Session not found or expired.")
+    if name and name[1] != player:
+        raise HTTPException(409, "This name is reserved.")
+    if req.name and not name:
+        db.execute("INSERT INTO names VALUES (?,?,?)", (code, req.name, player))
+    expires = int(now) + WEEK
+    room = dict(white=player, black=None, moves=[], version=0, result=None, offer=None,
+                label=name[0] if name else req.name or code, owner=player if name or req.name else None)
+    db.execute("DELETE FROM rooms WHERE id=?", (code,))
+    db.execute("INSERT INTO rooms VALUES (?,?,?)", (code, expires, json.dumps(room)))
+    return code, expires, room
 
 
 @app.get("/health")
@@ -105,22 +188,10 @@ def health():
 @app.post("/game")
 def game(req: Action, x_player: str = Header(pattern="^[a-f0-9]{64}$")):
     player = hashlib.sha256(x_player.encode()).hexdigest()
-    code = req.id
     with closing(sqlite3.connect(DB)) as db, db:
         if req.action != "sync":
             db.execute("BEGIN IMMEDIATE")
-        if req.action == "create":
-            code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(8))
-            expires = int(time.time()) + WEEK
-            room = dict(white=player, black=None, moves=[], version=0, result=None, offer=None)
-            db.execute("INSERT INTO rooms VALUES (?,?,?)", (code, expires, json.dumps(room)))
-        else:
-            row = db.execute("SELECT expires,data FROM rooms WHERE id=? AND expires>?",
-                             (code, time.time())).fetchone()
-            if not row:
-                raise HTTPException(404, "Session not found or expired.")
-            expires, data = row
-            room = json.loads(data)
+        code, expires, room = open_room(db, req, player)
         side = "white" if player == room["white"] else "black"
         changed = False
         if room[side] != player:
@@ -129,27 +200,42 @@ def game(req: Action, x_player: str = Header(pattern="^[a-f0-9]{64}$")):
             room["black"] = player
             assign_colors(room)
             changed = True
-        elif req.action == "sync" and room["version"] == req.version:
+        elif (req.action == "sync" and room["version"] == req.version
+              and room.get("revisions", {}).get(side, 0) == req.revision):
             return {"unchanged": True}
-        elif req.action not in ("join", "sync", "create"):
+        elif req.action not in ("join", "sync", "create", "restore"):
             if req.version != room["version"]:
                 raise HTTPException(409, "Position changed. Try again.")
             if req.action == "rematch" and room["result"]:
-                room.update(moves=[], result=None, offer=None)
+                room.update(moves=[], result=None, offer=None, queues={}, revisions={}, cancelled=None)
+                expires = int(time.time()) + WEEK
                 assign_colors(room)
             else:
                 play(room, req, side)
+                if req.action == "move":
+                    expires = int(time.time()) + WEEK
+                if room["result"]:
+                    room.update(queues={}, cancelled=None)
             changed = True
         if changed:
-            room["version"] += 1
-            db.execute("UPDATE rooms SET data=? WHERE id=?", (json.dumps(room), code))
+            # Private queue edits must not invalidate the opponent's in-flight move.
+            if req.action not in ("premove", "cancel"):
+                room["version"] += 1
+            db.execute("UPDATE rooms SET data=?,expires=? WHERE id=?", (json.dumps(room), expires, code))
 
     board, history = position(room)
     side = "white" if player == room["white"] else "black"
     active = bool(room["black"]) and not room["result"]
     turn = "white" if board.turn else "black"
     mine = active and side == turn
-    return dict(id=code, side=side, expires=expires, version=room["version"],
+    queue = room.get("queues", {}).get(side, [])
+    future, choices = preview(board, side, queue) if active and not mine else (board, [])
+    owner = room.get("owner") == player
+    return dict(id=room.get("label", code), owner=owner,
+                queue=queue, revision=room.get("revisions", {}).get(side, 0),
+                cancelled=room.get("cancelled") == side, choices=choices,
+                projected={chess.square_name(i): p.symbol() for i,p in future.piece_map().items()} if queue else {},
+                side=side, expires=expires, version=room["version"],
                 waiting=not room["black"], turn=turn, history=history,
                 result=room["result"], offer=room["offer"], last=room["moves"][-1:] or [],
                 check=chess.square_name(board.king(board.turn)) if board.is_check() else None,

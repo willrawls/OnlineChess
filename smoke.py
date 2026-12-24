@@ -27,9 +27,17 @@ with sync_playwright() as p:
         assert rail["x"] + rail["width"] < board["x"]
         assert abs(rail["height"] - board["height"]) < 1
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
-    for page, m in [(a,"f2f3"),(b,"e7e5"),(a,"g2g4"),(b,"d8h4")]:
+    def move(page, m):
         page.click("#"+m[:2])
         page.click("#"+m[2:]+".target")
+    move(b, "e7e5")
+    expect(b.locator("#queue")).to_contain_text("e7e5")
+    move(b, "d8h4")
+    expect(b.locator("#queue")).to_contain_text("d8h4")
+    expect(a.locator("#pending")).to_be_hidden()
+    move(a, "f2f3")
+    expect(a.locator("#history")).to_contain_text("e5")
+    move(a, "g2g4")
     expect(a.locator("#status")).to_have_text("Black wins by checkmate",timeout=10000)
     a.reload()
     for page in [a,b]:
@@ -40,5 +48,26 @@ with sync_playwright() as p:
         expect(page.locator("#history")).to_have_text("No moves yet", timeout=10000)
         expect(page.locator("#copy")).to_have_text(code)
     assert {p.inner_text("#role") for p in (a,b)} == {"YOU PLAY WHITE","YOU PLAY BLACK"}
-    print("Left rail, two players, mobile layout, mate, reload, pieces and rematch OK")
+    print("Two premoves, left rail, two players, mobile layout, mate, reload, pieces and rematch OK")
+    if "--test-name" in sys.argv and sys.argv[1].startswith("http://127.0.0.1:"):
+        owner = browser.new_page()
+        owner.goto(sys.argv[1])
+        owner.fill("#name","TeamBlue")
+        owner.click("#create")
+        expect(owner.locator("#copy")).to_have_text("TeamBlue")
+        with owner.expect_download() as saved:
+            owner.click("#backup")
+        restored = browser.new_page()
+        restored.goto(sys.argv[1])
+        restored.set_input_files("#file",saved.value.path())
+        expect(restored.locator("#backup")).to_be_visible()
+        restored.goto(sys.argv[1])
+        restored.click("#saved button")
+        expect(restored.locator("#copy")).to_have_text("TeamBlue")
+        guest = browser.new_page()
+        guest.goto(sys.argv[1]+"/#teamblue")
+        guest.click("#join")
+        expect(guest.locator("#role")).to_contain_text("YOU PLAY")
+        expect(guest.locator("#backup")).to_be_hidden()
+        print("Name backup, restore, saved shortcut and guest link OK")
     browser.close()

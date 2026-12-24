@@ -88,6 +88,88 @@ class Games(unittest.TestCase):
         self.moves("g1f3 g8f6 f3g1 f6g8 " * 2)
         self.assertTrue(self.send("a","claim")["result"])
 
+    def test_private_queue(self):
+        self.send("a", "premove", "e2e4", 409)
+        self.send("b", "premove", "e7e4", 422)
+        first = self.send("b", "premove", "e7e5")
+        self.assertIn("e5e4", first["choices"])
+        self.assertEqual("p", first["projected"]["e5"])
+        self.send("b", "premove", "e5e4", 409)
+        second = self.send("b", "premove", "e5e4", revision=1)
+        self.assertEqual([], second["choices"])
+        self.send("b", "premove", "b7b6", 422, revision=2)
+        self.assertEqual({"unchanged": True}, self.send("a", "sync"))
+        self.assertEqual([], self.send("a", "join")["queue"])
+        self.assertEqual(["e7e5", "e5e4"], self.send("b", "join")["queue"])
+        self.moves("a2a3 b2b3")
+        self.assertEqual(["a3", "e5", "b3", "e4"], self.state["history"])
+
+    def test_independent_premoves(self):
+        self.send("b", "premove", "e7e5")
+        self.send("b", "premove", "g8f6", revision=1)
+        self.moves("a2a3")
+        self.assertEqual(["e5"], self.state["history"][1:])
+        self.moves("b2b3")
+        self.assertEqual("Nf6", self.state["history"][-1])
+
+    def test_check_cancels_both(self):
+        self.moves("e2e4 d7d6")
+        self.send("b", "premove", "e7e5")
+        self.send("b", "premove", "g8f6", revision=1)
+        self.moves("f1b5")
+        black = self.send("b", "join")
+        self.assertTrue(black["cancelled"])
+        self.assertEqual([], black["queue"])
+        self.assertEqual("Bb5+", black["history"][-1])
+        self.assertNotIn("e7e5", black["legal"])
+
+    def test_second_blocked(self):
+        self.send("b", "premove", "e7e5")
+        self.send("b", "premove", "e5e4", revision=1)
+        self.moves("a2a3 e2e4")
+        black = self.send("b", "join")
+        self.assertTrue(black["cancelled"])
+        self.assertEqual(["a3","e5","e4"], black["history"])
+        self.assertEqual([], black["queue"])
+
+    def test_manual_cancel(self):
+        self.send("b", "premove", "e7e5")
+        self.send("b", "cancel", revision=1)
+        self.moves("a2a3")
+        self.assertEqual(["a3"], self.state["history"])
+
+    def test_sliding_expiry(self):
+        old = self.state["expires"]
+        with patch("main.time.time", return_value=old-1):
+            self.assertEqual(old, self.send("b", "premove", "e7e5")["expires"])
+            self.send("a","move","e2e5",422)
+            self.assertEqual(old, self.send("a", "join")["expires"])
+            self.moves("a2a3")
+            self.assertEqual(old-1+main.WEEK, self.state["expires"])
+        with patch("main.time.time", return_value=old+1):
+            main.cleanup()
+            self.assertEqual(old-1+main.WEEK, self.send("a", "join")["expires"])
+            self.moves("a3a4")
+            self.assertEqual(old+1+main.WEEK, self.state["expires"])
+
+    def test_name_survives_expiry(self):
+        self.send("a","create",name="a!",status=422)
+        room = self.send("a","create",name="TeamBlue")
+        self.assertTrue(room["owner"])
+        self.code = "teamblue"
+        self.send("b","restore",status=403)
+        self.send("b","create",name="TEAMBLUE",status=409)
+        self.assertFalse(self.send("b","join")["owner"])
+        self.assertTrue(self.send("a","restore")["owner"])
+        with patch("main.time.time", return_value=room["expires"]):
+            main.cleanup()
+            self.send("b","create",name="TeamBlue",status=409)
+            self.send("b","join",status=404)
+            new = self.send("a","join")
+            self.assertTrue(new["waiting"])
+            self.assertEqual("TeamBlue", new["id"])
+            self.assertEqual([], new["history"])
+
     def test_expiry(self):
         with patch("main.time.time", return_value=self.state["expires"]):
             self.send("a","join",status=404)

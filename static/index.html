@@ -23,18 +23,25 @@
 <div class="eyebrow">● &nbsp; ONLINE MULTIPLAYER</div>
 <h1>Play a friend</h1>
 <p>Start a game and share the session ID, or join a friend’s board.</p>
+<div id="saved"></div>
+<label for="name">Your session name (optional)</label>
+<input id="name" placeholder="Leave blank for a random ID" maxlength="20" autocomplete="off" spellcheck="false">
 <button class="primary" id="create"><span>＋</span> New game</button>
+<button id="restore">Restore a saved name</button>
+<input hidden type="file" id="file" accept=".json">
 <div class="divider">or join a game</div>
 <form><label for="code">Session ID</label>
-<input id="code" placeholder="Enter session ID" required autocomplete="off" maxlength="12" spellcheck="false">
+<input id="code" placeholder="Enter session ID" required autocomplete="off" maxlength="20" spellcheck="false">
 <button id="join">Join game &nbsp; →</button></form>
-<div class="note">◷ &nbsp; Untimed &nbsp; · &nbsp; Sessions last 7 days</div>
+<div class="note">◷ &nbsp; Untimed &nbsp; · &nbsp; 7 days from the last move</div>
 </section>
 <section id="room" hidden>
 <div class="eyebrow" id="role"></div>
 <h2 id="status" aria-live="polite"></h2>
 <label>Session ID</label><div class="share"><button id="copy"></button><button id="link">Copy link</button></div>
-<p id="notice"></p>
+<button id="backup" hidden>Save private name key</button>
+<p id="notice" aria-live="polite"></p>
+<div id="pending" hidden><span id="queue"></span><button id="cancel">Clear</button></div>
 <div id="actions"><label>Moves</label><div id="history"></div>
 <div class="row"><button id="draw">Offer draw</button><button id="claim" hidden>Claim draw</button><button id="resign">Resign</button></div></div>
 <button class="primary" id="again" hidden>New game</button>
@@ -43,7 +50,7 @@
 <div id="error" role="alert"></div>
 </aside>
 </main>
-<dialog id="guide"><h2>Playing together</h2><p>Choose New and share the link or session ID. When your friend joins, either player has an equal chance to play White. After the game, New starts a rematch in the same session with colors drawn again.</p><p>Keep your link and return in the same browser. Clearing site data loses your seat. Anyone with the ID can claim an open seat.</p><p>Tap a piece to see legal moves, then tap a destination. To castle, move the king two squares. Choose a piece when promoting a pawn.</p><p>Offer a draw on your turn, then move. Your opponent can accept or continue playing. Games disappear seven days after creation.</p><form method="dialog"><button>Got it</button></form></dialog>
+<dialog id="guide"><h2>Playing together</h2><p>Choose New and share the link or session ID. When your friend joins, either player has an equal chance to play White. After the game, New starts a rematch in the same session with colors drawn again.</p><p>Keep your link and return in the same browser. Clearing site data loses your seat. Anyone with the ID can claim an open seat.</p><p>Tap a piece to see legal moves, then tap a destination. To castle, move the king two squares. Choose a piece when promoting a pawn.</p><p>Offer a draw on your turn, then move. Your opponent can accept or continue playing. Each move gives the game another seven days.</p><p>While your opponent thinks, select up to two moves. Blue squares show your private preview. The server plays one after each reply and clears the remaining queue if a move becomes illegal. Use Clear to cancel.</p><p>Choose a name with 3–20 letters or digits. Your reservation survives game expiration. Save your private key to restore the name on another device. Share only the ID or game link.</p><form method="dialog"><button>Got it</button></form></dialog>
 <dialog id="promotion"><h2>Promote pawn</h2><div class="row" id="choices"></div></dialog>
 <script src="/app.js"></script>
 </html>

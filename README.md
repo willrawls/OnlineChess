@@ -6,8 +6,18 @@ Click **New** beside the board and share the link or eight-character ID privatel
 The server randomly assigns White when the second player joins.
 During play, New creates a separate session. Use Back to return to the original game.
 After a game ends, New starts a rematch with freshly randomized colors in the same session.
-The original seven-day deadline still applies. Save the link and use the same browser profile to resume.
-The browser holds a random player key in local storage. Clearing it forfeits access.
+Each move (including an automatic premove) and each rematch renews the seven-day deadline. Save the link and use the same browser profile to resume.
+Use the optional name field for a permanent, case-insensitive ID (3–20 letters or digits).
+After seven days without moves, the game expires and only its owner can reopen the name.
+Use **Save private name key** and keep the file private. **Restore a saved name** loads
+that key in another browser. Other seats are tied to local browser storage.
+Anyone who knows or guesses an open ID can join as the opponent.
+
+While waiting, queue one or two moves by selecting pieces as usual. Blue squares
+show a private preview. The server checks each move on the projected board without
+assuming an opponent move, then checks again on the real board after each reply.
+An illegal move cancels the remaining queue. Clear cancels it manually.
+Submitted premoves remain active even when the browser is closed.
 There are no accounts, spectators, clocks or computer opponents.
 
 Click or tap a piece and a highlighted destination. Castle by moving the king two squares.
@@ -25,7 +35,7 @@ Use Python 3.14. From the project directory run
 
 Open http://localhost:8000 in two separate browser profiles.
 SQLite defaults to chess.db. The Docker image uses /data/chess.db on a persistent volume.
-Run one service instance with a writable volume. Sessions expire seven days after creation.
+Run one service instance with a writable volume. Games expire after seven days of inactivity. Name reservations retain the name and owner key hash.
 Expired sessions are inaccessible immediately and deleted on startup and every minute.
 The client polls every 1.5 seconds. This is intended for casual play with friends.
 
@@ -36,6 +46,8 @@ The client polls every 1.5 seconds. This is intended for casual play with friend
     python smoke.py http://localhost:8000
 
 The smoke test requires Microsoft Edge and creates one session that expires normally.
+Use the optional `--test-name` flag only with a disposable localhost database.
+It also tests private backup and restore by permanently reserving TeamBlue.
 
 ## License
 

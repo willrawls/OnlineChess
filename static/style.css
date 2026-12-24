@@ -43,6 +43,14 @@ button:focus-visible,input:focus{outline:2px solid var(--mint);outline-offset:-3
 .divider{gap:12px;margin:24px 0}.divider:before,.divider:after{content:"";height:1px;flex:1;background:var(--edge)}
 label{display:block;margin-bottom:8px;letter-spacing:.4px;font-size:14px}
 input{background:#121b1c;padding-left:14px;text-transform:uppercase;letter-spacing:2px;margin-bottom:12px;cursor:text}
+#name,#code{text-transform:none;letter-spacing:normal;padding:11px}
+#saved button{font-size:14px;margin:0 0 10px;padding:9px;overflow-wrap:anywhere}
+#restore,#backup{background:none;border:0;color:var(--mint);font-size:13px;padding:10px 0 0}
+#copy{overflow-wrap:anywhere;min-width:0}
+#pending:not([hidden]){display:flex;align-items:center;justify-content:space-between;background:#21394c;padding:8px 10px;border-radius:9px;color:#cde7ff;font:14px monospace;margin-bottom:14px}
+#cancel{font-size:13px;width:auto;padding:5px 10px}
+.square.queued{box-shadow:inset 0 0 0 80px #468cef80}
+.square.queued.selected{box-shadow:none}
 input::placeholder{text-transform:none;letter-spacing:0;color:#97a5a5;font-weight:400}
 .note{margin-top:24px}
 .share,.row{gap:8px}.row button,.share button{font-size:14px}

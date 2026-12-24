@@ -6,10 +6,26 @@ const title = s => s[0].toUpperCase() + s.slice(1);
 const image = p => "/" + color(p)[0] + p.toUpperCase() + ".svg";
 const initial = ["RNBQKBNR","PPPPPPPP","","","","","pppppppp","rnbqkbnr"];
 let state, selected, sending = false, syncing = false, disconnected = false;
+const randomKey = () => Array.from(crypto.getRandomValues(new Uint8Array(32)),
+  n=>n.toString(16).padStart(2,"0")).join("");
 let key = localStorage.getItem("player");
 if (!key) {
-  key = Array.from(crypto.getRandomValues(new Uint8Array(32)), n => n.toString(16).padStart(2,"0")).join("");
+  key = randomKey();
   localStorage.setItem("player", key);
+}
+
+const options = () => state.legal.length ? state.legal : state.choices;
+const submitMove = move => request(state.turn === state.side ? "move" : "premove", move);
+const validID = /^[a-zA-Z0-9]{3,20}$/;
+const ownerKey = id => "owner:"+id.toUpperCase();
+for (const item of Object.keys(localStorage)) {
+  if (!item.startsWith("saved:")) continue;
+  const id = localStorage.getItem(item);
+  if (!id || !validID.test(id) || !localStorage.getItem(ownerKey(id))) continue;
+  const open = document.createElement("button");
+  open.textContent = "Open "+id;
+  open.onclick = ()=>request("join","",id);
+  $("saved").append(open);
 }
 
 function board() {
@@ -18,19 +34,20 @@ function board() {
     const n = state?.side === "black" ? 63-index : index;
     const x = n%8, y = 7-Math.floor(n/8);
     const sq = files[x]+(y+1);
-    const p = state ? state.pieces[sq] : initial[y][x];
+    const p = state ? (state.queue.length ? state.projected : state.pieces)[sq] : initial[y][x];
     const b = document.createElement("button");
     b.className = "square" + ((x+y)%2 ? "" : " dark");
     b.id = sq;
     b.setAttribute("aria-label",sq + (p ? " "+color(p)+" "+names[p.toLowerCase()] : ""));
-    b.disabled = !state?.legal.length;
+    b.disabled = !state || !options().length;
     if (index%8 === 0) b.innerHTML = "<i>"+(y+1)+"</i>";
     if (index>=56) b.innerHTML += "<em>"+files[x]+"</em>";
     if (p) b.innerHTML += '<img draggable="false" alt="" src="'+image(p)+'">';
     if (state?.last[0]?.includes(sq)) b.classList.add("last");
+    if (state?.queue.some(m=>m.includes(sq))) b.classList.add("queued");
     if (state?.check === sq) b.classList.add("check");
     if (selected === sq) b.classList.add("selected");
-    if (selected && state.legal.some(m=>m.startsWith(selected+sq))) {
+    if (selected && options().some(m=>m.startsWith(selected+sq))) {
       b.classList.add("target");
       if (p) b.classList.add("capture");
     }
@@ -42,19 +59,19 @@ function board() {
 
 function pick(sq) {
   if (sending) return;
-  const moves = state.legal.filter(m=>m.startsWith(selected+sq));
-  if (moves.length === 1) return request("move",moves[0]);
+  const moves = options().filter(m=>m.startsWith(selected+sq));
+  if (moves.length === 1) return submitMove(moves[0]);
   if (moves.length > 1) {
     $("choices").replaceChildren(...moves.map(move=>{
       const button = document.createElement("button");
       const p = move[4];
       button.innerHTML = '<img alt="'+names[p]+'" src="'+image(state.side==="white"?p.toUpperCase():p)+'">';
-      button.onclick = () => { $("promotion").close(); request("move",move); };
+      button.onclick = () => { $("promotion").close(); submitMove(move); };
       return button;
     }));
     return $("promotion").showModal();
   }
-  selected = selected !== sq && state.legal.some(m=>m.startsWith(sq)) ? sq : null;
+  selected = selected !== sq && options().some(m=>m.startsWith(sq)) ? sq : null;
   board();
   $(sq).focus({preventScroll:true});
 }
@@ -66,7 +83,10 @@ function render(s) {
   $("lobby").hidden = true;
   $("room").hidden = false;
   history.replaceState(null,"","/#"+s.id);
-  localStorage.setItem("joined:"+s.id,"1");
+  localStorage.setItem("joined:"+s.id.toUpperCase(),"1");
+  $("backup").hidden = !s.owner;
+  $("pending").hidden = !s.queue.length;
+  $("queue").textContent = "Preview " + s.queue.join(" → ");
   const other = s.side==="white"?"black":"white";
   const mine = s.turn === s.side;
   $("top").textContent = s.waiting ? "Open seat" : title(other);
@@ -82,8 +102,8 @@ function render(s) {
   $("copy").textContent = s.id;
   $("copy").title = "Copy session ID";
   $("notice").textContent = s.waiting ? "Share the link or ID. White is chosen at random when your friend joins." :
-    s.result ? "" : s.offer === other ? "Draw offered. Accept or move to decline." :
-    s.offer ? "Draw offered." : mine ? "Select a piece to see legal moves." : "Waiting for your opponent.";
+    s.result ? "" : s.cancelled ? "Premove cancelled. " + (mine ? "Your move." : "Waiting for your opponent.") : s.offer === other ? "Draw offered. Accept or move to decline." :
+    s.offer ? "Draw offered." : mine ? "Select a piece to see legal moves." : s.queue.length === 2 ? "Both premoves queued." : "Queue up to two premoves while you wait.";
   $("actions").hidden = s.waiting;
   $("history").textContent = s.history.map((m,i)=> i%2 ? m+"\n" : String(i/2+1).padStart(3)+".  "+m.padEnd(10)).join("") || "No moves yet";
   $("history").scrollTop = $("history").scrollHeight;
@@ -97,20 +117,32 @@ function render(s) {
   board();
 }
 
-async function request(action, move="", id=state?.id) {
+async function request(action, move="", id=state?.id, restoredKey) {
   const poll = action==="sync";
+  const name = action==="create" && !state ? $("name").value.trim() : "";
+  if (name && !validID.test(name)) {
+    $("error").textContent = "Use 3–20 letters or digits for your name.";
+    return;
+  }
+  const target = action==="create" ? name : id;
+  const pending = "pending:"+name.toUpperCase();
+  const credential = restoredKey || (target && localStorage.getItem(ownerKey(target))) ||
+    (name ? localStorage.getItem(pending) || randomKey() : key);
+  // Reuse the same credential if the first creation response is lost.
+  if (name) localStorage.setItem(pending, credential);
   if (sending || (poll && syncing)) return;
   if (poll) syncing = true;
   else { sending = true; $("error").textContent = ""; }
   try {
     const response = await fetch("/game", {
-      method:"POST", headers:{"Content-Type":"application/json","X-Player":key},
-      body:JSON.stringify({action,id,move,version:state?.version ?? -1}),
+      method:"POST", headers:{"Content-Type":"application/json","X-Player":credential},
+      body:JSON.stringify({action,id,name:name||undefined,move,revision:state?.revision??0,version:state?.version ?? -1}),
       signal:AbortSignal.timeout(10000)
     });
     const data = await response.json();
     if (poll && state?.id !== id) return;
     if (!response.ok) {
+      if (name && response.status === 409) localStorage.removeItem(pending);
       if (poll && [403,404].includes(response.status)) {
         state = null;
         location.replace("/?expired");
@@ -118,10 +150,20 @@ async function request(action, move="", id=state?.id) {
       $("error").textContent = typeof data.detail==="string" ? data.detail : "Check your session ID.";
       return;
     }
+    if (restoredKey && !data.owner) {
+      $("error").textContent = "This key does not own that name.";
+      return;
+    }
+    if (data.owner) {
+      localStorage.setItem(ownerKey(data.id), credential);
+      localStorage.setItem("saved:"+data.id.toUpperCase(), data.id);
+      localStorage.removeItem("pending:"+data.id.toUpperCase());
+    }
     if (disconnected) $("error").textContent = "";
     disconnected = false;
     if (action === "create" && state) history.pushState(null, "", "/");
-    if (!data.unchanged && (!poll || data.version > state.version)) render(data);
+    if (!data.unchanged && (!state || data.id !== state.id || data.version > state.version ||
+        (data.version === state.version && data.revision >= state.revision))) render(data);
   } catch {
     disconnected = true;
     $("error").textContent = state ? "Connection lost. Reconnecting…" : "Could not connect. Try again.";
@@ -134,6 +176,29 @@ async function request(action, move="", id=state?.id) {
 $("new").onclick = $("create").onclick = $("again").onclick = ()=>{
   if (state?.result) return request("rematch");
   request("create");
+};
+$("cancel").onclick = ()=>request("cancel");
+$("backup").onclick = ()=>{
+  const data = {id:state.id, key:localStorage.getItem(ownerKey(state.id))};
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data)],{type:"application/json"}));
+  a.download = state.id+"-private.json";
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+$("restore").onclick = ()=>$("file").click();
+$("file").onchange = async e=>{
+  const file = e.target.files[0];
+  if (!file) return;
+  e.target.value = "";
+  try {
+    if (file.size>1024) throw Error();
+    const {id,key} = JSON.parse(await file.text());
+    if (typeof id!=="string" || !validID.test(id) || typeof key!=="string" || !/^[a-f0-9]{64}$/.test(key)) throw Error();
+    request("restore","",id,key);
+  } catch {
+    $("error").textContent = "Choose a valid private name key file.";
+  }
 };
 $("help").onclick = ()=>$("guide").showModal();
 $("resign").onclick = ()=>{ if(confirm("Resign this game?")) request("resign"); };
@@ -156,9 +221,9 @@ for (const id of ["copy","link"]) {
 board();
 if (location.search==="?expired") $("error").textContent="Session expired or unavailable.";
 const code = location.hash.slice(1).toUpperCase();
-if (/^[A-Z2-9]{8}$/.test(code)) {
+if (validID.test(code)) {
   $("code").value = code;
-  if (localStorage.getItem("joined:"+code)) request("join","",code);
+  if (localStorage.getItem("joined:"+code) || localStorage.getItem(ownerKey(code))) request("join","",code);
   else {
     $("join").className = "primary";
     $("join").textContent = "Join game →";
