@@ -1,4 +1,5 @@
 import sys
+from urllib.parse import unquote
 from playwright.sync_api import sync_playwright, expect
 
 with sync_playwright() as p:
@@ -10,11 +11,27 @@ with sync_playwright() as p:
         page.set_default_timeout(12000)
     a.goto(sys.argv[1])
     print(a.title(), a.locator(".square img").count())
-    a.click("#new")
+    a.context.grant_permissions(["clipboard-read","clipboard-write"])
+    a.bring_to_front()
+    a.click("#create")
+    expect(a.locator("#copyStatus")).to_have_text("Link copied to clipboard.")
+    link = a.url
+    assert a.evaluate("navigator.clipboard.readText()") == link
+    assert a.inner_text("#address") == link
+    for channel, prefix in [("sms","sms:"), ("email","mailto:"),
+                            ("telegram","https://t.me/"), ("whatsapp","https://wa.me/")]:
+        href = a.get_attribute("#"+channel,"href")
+        assert href.startswith(prefix) and link in unquote(href) and "#" not in href
+    assert a.get_attribute("#discord","href") == "https://discord.com/channels/@me"
+    a.click("#invite button:text('Done')")
+    a.click("#link")
+    expect(a.locator("#address")).to_have_text(link)
+    a.click("#invite button:text('Done')")
     a.wait_for_selector("#copy")
     code = a.inner_text("#copy")
-    b.goto(sys.argv[1])
-    b.fill("#code",code)
+    assert link.endswith("/#"+code)
+    b.goto(link)
+    expect(b.locator("#code")).to_have_value(code)
     b.click("#join")
     expect(a.locator("#role")).not_to_have_text("COLORS PENDING")
     if a.inner_text("#role") == "YOU PLAY BLACK":
@@ -22,10 +39,8 @@ with sync_playwright() as p:
     expect(a.locator("#role")).to_have_text("YOU PLAY WHITE")
     expect(b.locator("#role")).to_have_text("YOU PLAY BLACK")
     for page in (a,b):
-        rail = page.locator(".rail").bounding_box()
-        board = page.locator("#board").bounding_box()
-        assert rail["x"] + rail["width"] < board["x"]
-        assert abs(rail["height"] - board["height"]) < 1
+        assert not page.locator(".rail,#new").count()
+        assert page.locator("#board").bounding_box()["width"] == page.locator(".table").bounding_box()["width"]
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
     def move(page, m):
         page.click("#"+m[:2])
@@ -43,18 +58,27 @@ with sync_playwright() as p:
     for page in [a,b]:
         expect(page.locator("#status")).to_have_text("Black wins by checkmate",timeout=10000)
         page.wait_for_function("Array.from(document.images).every(i=>i.naturalWidth>0)")
-    b.click("#new")
+    b.click("#again")
     for page in (a,b):
         expect(page.locator("#history")).to_have_text("No moves yet", timeout=10000)
         expect(page.locator("#copy")).to_have_text(code)
     assert {p.inner_text("#role") for p in (a,b)} == {"YOU PLAY WHITE","YOU PLAY BLACK"}
-    print("Two premoves, left rail, two players, mobile layout, mate, reload, pieces and rematch OK")
+    print("Clipboard, share URLs, two premoves, two players, mobile layout, mate, reload, pieces and rematch OK")
     if "--test-name" in sys.argv and sys.argv[1].startswith("http://127.0.0.1:"):
-        owner = browser.new_page()
+        owner = browser.new_page(viewport={"width":360,"height":740}, user_agent="Android Mobile")
+        owner.add_init_script("""Object.defineProperty(navigator, "clipboard", {value:undefined});
+            Object.defineProperty(navigator, "share", {value:async data=>window.shared=data});
+            Object.defineProperty(navigator, "canShare", {value:()=>true});""")
         owner.goto(sys.argv[1])
         owner.fill("#name","TeamBlue")
         owner.click("#create")
         expect(owner.locator("#copy")).to_have_text("TeamBlue")
+        expect(owner.locator("#copyStatus")).to_contain_text("manually")
+        assert owner.inner_text("#address") == sys.argv[1]+"/#TeamBlue"
+        assert owner.locator("#invite").evaluate("el=>el.scrollWidth<=el.clientWidth")
+        owner.click("#discord")
+        assert owner.evaluate("window.shared.url") == owner.url
+        owner.click("#invite button:text('Done')")
         with owner.expect_download() as saved:
             owner.click("#backup")
         restored = browser.new_page()
@@ -69,5 +93,10 @@ with sync_playwright() as p:
         guest.click("#join")
         expect(guest.locator("#role")).to_contain_text("YOU PLAY")
         expect(guest.locator("#backup")).to_be_hidden()
+        owner.click("#fresh")
+        expect(owner.locator("#invite")).to_be_visible()
+        assert owner.url != guest.url and owner.inner_text("#address") == owner.url
+        assert owner.inner_text("#copy") != "TeamBlue"
+        print("Mobile share, blocked clipboard, fresh invitation OK")
         print("Name backup, restore, saved shortcut and guest link OK")
     browser.close()

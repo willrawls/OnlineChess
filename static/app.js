@@ -111,7 +111,6 @@ function render(s) {
   $("draw").textContent = s.offer === other ? "Accept draw" : "Offer draw";
   $("resign").hidden = !!s.result;
   $("claim").hidden = !s.claim;
-  $("new").title = s.result ? "Start a rematch with random colors" : "Start a new session";
   $("again").hidden = !s.result;
   $("expires").textContent = "Expires "+new Date(s.expires*1000).toLocaleString();
   board();
@@ -164,6 +163,7 @@ async function request(action, move="", id=state?.id, restoredKey) {
     if (action === "create" && state) history.pushState(null, "", "/");
     if (!data.unchanged && (!state || data.id !== state.id || data.version > state.version ||
         (data.version === state.version && data.revision >= state.revision))) render(data);
+    return data;
   } catch {
     disconnected = true;
     $("error").textContent = state ? "Connection lost. Reconnecting…" : "Could not connect. Try again.";
@@ -173,10 +173,11 @@ async function request(action, move="", id=state?.id, restoredKey) {
   }
 }
 
-$("new").onclick = $("create").onclick = $("again").onclick = ()=>{
-  if (state?.result) return request("rematch");
-  request("create");
+$("create").onclick = $("fresh").onclick = ()=>{
+  if (!sending) invitePlayer(request("create"));
 };
+$("again").onclick = ()=>request("rematch");
+$("link").onclick = ()=>invitePlayer(Promise.resolve(state));
 $("cancel").onclick = ()=>request("cancel");
 $("backup").onclick = ()=>{
   const data = {id:state.id, key:localStorage.getItem(ownerKey(state.id))};
@@ -208,16 +209,14 @@ document.querySelector("form").onsubmit = e=>{
   e.preventDefault();
   request("join","",$("code").value.toUpperCase().replace(/[\s-]/g,""));
 };
-for (const id of ["copy","link"]) {
-  $(id).onclick = async ()=>{
-    const value = id==="link" ? location.href : state.id;
-    try {
-      await navigator.clipboard.writeText(value);
-      $(id).textContent = "Copied!";
-      setTimeout(()=>$(id).textContent = id==="link" ? "Copy link" : state.id,1400);
-    } catch { prompt("Copy this",value); }
-  };
-}
+$("copy").onclick = async ()=>{
+  const id = state.id;
+  try {
+    await navigator.clipboard.writeText(id);
+    $("copy").textContent = "Copied!";
+    setTimeout(()=>$("copy").textContent = state.id,1400);
+  } catch { prompt("Copy session ID",id); }
+};
 board();
 if (location.search==="?expired") $("error").textContent="Session expired or unavailable.";
 const code = location.hash.slice(1).toUpperCase();

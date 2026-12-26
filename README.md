@@ -2,10 +2,13 @@
 
 [Play online](https://onlinechess-production-62a22e0a.up.railway.app) · Untimed standard chess for two browsers.
 
-Click **New** beside the board and share the link or eight-character ID privately.
+Click **New game** to copy the full invitation URL and open the sharing card.
+Choose Text (SMS), Email, Discord, WhatsApp, Telegram or the device share menu.
+Discord uses the mobile share menu where available. On desktop, paste the copied link in direct messages.
+If clipboard access is blocked, select and copy the displayed URL. **Share link** reopens the card.
 The server randomly assigns White when the second player joins.
-During play, New creates a separate session. Use Back to return to the original game.
-After a game ends, New starts a rematch with freshly randomized colors in the same session.
+During play, New game creates a separate session. Use Back to return to the original game.
+After a game ends, Rematch starts a rematch with freshly randomized colors in the same session.
 Each move (including an automatic premove) and each rematch renews the seven-day deadline. Save the link and use the same browser profile to resume.
 Use the optional name field for a permanent, case-insensitive ID (3–20 letters or digits).
 After seven days without moves, the game expires and only its owner can reopen the name.
