@@ -8,6 +8,7 @@ import time
 from contextlib import asynccontextmanager, closing
 
 import chess
+import opponent
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -37,6 +38,7 @@ async def lifespan(app):
         yield
     finally:
         task.cancel()
+        opponent.close()
 
 
 app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
@@ -48,6 +50,7 @@ class Action(BaseModel):
     action: str = "sync"
     version: int = -1
     revision: int = 0
+    elo: int | None = Field(default=None, ge=300, le=3000, strict=True)
     move: str = Field(default="", max_length=5)
 
 
@@ -150,6 +153,8 @@ def play(room, req, side):
 
 
 def open_room(db, req, player):
+    if req.elo is not None and (req.action != "create" or req.name):
+        raise HTTPException(422, "Computer games use a fresh session ID.")
     code = (req.name if req.action == "create" else req.id).upper()
     now = time.time()
     if req.action == "create" and not code:
@@ -175,9 +180,40 @@ def open_room(db, req, player):
     expires = int(now) + WEEK
     room = dict(white=player, black=None, moves=[], version=0, result=None, offer=None,
                 label=name[0] if name else req.name or code, owner=player if name or req.name else None)
+    if req.elo is not None:
+        room.update(black="computer", bot=opponent.profile(req.elo))
+        assign_colors(room)
     db.execute("DELETE FROM rooms WHERE id=?", (code,))
     db.execute("INSERT INTO rooms VALUES (?,?,?)", (code, expires, json.dumps(room)))
     return code, expires, room
+
+
+def computer_turn(room):
+    if not room.get("bot") or room["result"]:
+        return False
+    return room["white" if len(room["moves"]) % 2 == 0 else "black"] == "computer"
+
+
+def computer_reply(db, code, room, player):
+    # Think outside the write transaction so other games and premoves stay responsive.
+    board, _ = position(room)
+    try:
+        move = opponent.choose(board, room["bot"]["elo"], code)
+    except (OSError, TimeoutError, chess.engine.EngineError) as exc:
+        raise HTTPException(503, "Computer unavailable. Retrying…") from exc
+    db.execute("BEGIN IMMEDIATE")
+    expires, data = db.execute("SELECT expires,data FROM rooms WHERE id=? AND expires>?",
+                               (code, time.time())).fetchone() or (None, None)
+    if not data:
+        raise HTTPException(404, "Session expired.")
+    latest = json.loads(data)
+    if player not in (latest["white"], latest["black"]):
+        raise HTTPException(403, "Session changed.")
+    if latest["version"] != room["version"] or latest["moves"] != room["moves"] or not computer_turn(latest):
+        return latest, expires, False
+    side = "white" if board.turn else "black"
+    play(latest, Action(action="move", move=move.uci()), side)
+    return latest, int(time.time()) + WEEK, True
 
 
 @app.get("/health")
@@ -202,7 +238,9 @@ def game(req: Action, x_player: str = Header(pattern="^[a-f0-9]{64}$")):
             changed = True
         elif (req.action == "sync" and room["version"] == req.version
               and room.get("revisions", {}).get(side, 0) == req.revision):
-            return {"unchanged": True}
+            if not computer_turn(room):
+                return {"unchanged": True}
+            room, expires, changed = computer_reply(db, code, room, player)
         elif req.action not in ("join", "sync", "create", "restore"):
             if req.version != room["version"]:
                 raise HTTPException(409, "Position changed. Try again.")
@@ -214,10 +252,10 @@ def game(req: Action, x_player: str = Header(pattern="^[a-f0-9]{64}$")):
                 play(room, req, side)
                 if req.action == "move":
                     expires = int(time.time()) + WEEK
-                if room["result"]:
-                    room.update(queues={}, cancelled=None)
             changed = True
         if changed:
+            if room["result"]:
+                room.update(queues={}, cancelled=None)
             # Private queue edits must not invalidate the opponent's in-flight move.
             if req.action not in ("premove", "cancel"):
                 room["version"] += 1
@@ -231,7 +269,7 @@ def game(req: Action, x_player: str = Header(pattern="^[a-f0-9]{64}$")):
     queue = room.get("queues", {}).get(side, [])
     future, choices = preview(board, side, queue) if active and not mine else (board, [])
     owner = room.get("owner") == player
-    return dict(id=room.get("label", code), owner=owner,
+    return dict(id=room.get("label", code), owner=owner, bot=room.get("bot"),
                 queue=queue, revision=room.get("revisions", {}).get(side, 0),
                 cancelled=room.get("cancelled") == side, choices=choices,
                 projected={chess.square_name(i): p.symbol() for i,p in future.piece_map().items()} if queue else {},

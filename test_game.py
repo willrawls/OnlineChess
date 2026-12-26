@@ -170,6 +170,47 @@ class Games(unittest.TestCase):
             self.assertEqual("TeamBlue", new["id"])
             self.assertEqual([], new["history"])
 
+    def computer(self, rating, swap):
+        with patch("main.secrets.randbelow", return_value=swap):
+            self.state = self.send("a", "create", elo=rating)
+        self.code = self.state["id"]
+        self.assertFalse(self.state["waiting"])
+        self.assertEqual(rating, self.state["bot"]["elo"])
+        self.assertEqual(2, len(self.state["bot"]["name"].split()))
+
+    def test_computer_white_and_premove(self):
+        self.computer(3000, 1)
+        self.assertEqual("black", self.state["side"])
+        self.send("b", "join", status=403)
+        self.state = self.send("a", "premove", "e7e5")
+        with patch("opponent.choose", return_value=main.chess.Move.from_uci("e2e4")):
+            self.state = self.send("a", "sync", revision=1)
+        self.assertEqual(["e4", "e5"], self.state["history"])
+        self.assertEqual("white", self.state["turn"])
+        self.assertEqual(self.state["bot"], self.send("a","join")["bot"])
+
+    def test_computer_black(self):
+        self.computer(300, 0)
+        self.assertEqual("white", self.state["side"])
+        self.moves("e2e4")
+        with patch("opponent.choose", return_value=main.chess.Move.from_uci("c7c5")):
+            self.state = self.send("a", "sync")
+        self.assertEqual(["e4", "c5"], self.state["history"])
+        self.assertEqual({"unchanged": True}, self.send("a","sync"))
+        bot = self.state["bot"]
+        self.state = self.send("a","resign")
+        self.assertEqual({"unchanged": True}, self.send("a","sync"))
+        self.assertEqual(bot,self.send("a","rematch")["bot"])
+
+    def test_computer_validation(self):
+        for value in (299, 3001, 1400.5):
+            self.send("a","create",elo=value,status=422)
+        self.send("a","create",elo=1200,name="Reserved",status=422)
+        self.computer(1500, 1)
+        with patch("opponent.choose", side_effect=TimeoutError):
+            self.send("a","sync",status=503)
+        self.assertEqual([],self.send("a","join")["history"])
+
     def test_expiry(self):
         with patch("main.time.time", return_value=self.state["expires"]):
             self.send("a","join",status=404)

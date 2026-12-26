@@ -99,4 +99,28 @@ with sync_playwright() as p:
         assert owner.inner_text("#copy") != "TeamBlue"
         print("Mobile share, blocked clipboard, fresh invitation OK")
         print("Name backup, restore, saved shortcut and guest link OK")
+    if "--computer" in sys.argv:
+        for field, button, elo in [("name","create","300"), ("code","join","3000")]:
+            cpu = browser.new_page(viewport={"width":390,"height":844})
+            cpu.goto(sys.argv[1])
+            cpu.fill("#"+field, elo)
+            expect(cpu.locator("#"+button)).to_contain_text("Play computer")
+            cpu.click("#"+button)
+            expect(cpu.locator("#role")).to_contain_text(elo+" ELO")
+            expect(cpu.locator("#invite")).to_be_hidden()
+            expect(cpu.locator("#link")).to_be_hidden()
+            expect(cpu.locator("#status")).to_contain_text("Your move", timeout=20000)
+            name = cpu.inner_text("#top")
+            assert len(name.split()) == 2
+            side = cpu.inner_text("#bottom").split()[0]
+            cpu.click("#e2" if side=="White" else "#e7")
+            cpu.click("#e4.target" if side=="White" else "#e5.target")
+            expect(cpu.locator("#history")).to_contain_text("e4" if side=="White" else "e5")
+            expect(cpu.locator("#status")).to_contain_text("Your move", timeout=20000)
+            moves = cpu.inner_text("#history")
+            cpu.reload()
+            expect(cpu.locator("#top")).to_have_text(name)
+            expect(cpu.locator("#history")).to_have_text(moves)
+            print(elo, name, "human", side, moves)
+            cpu.close()
     browser.close()

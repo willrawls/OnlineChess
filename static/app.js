@@ -89,7 +89,9 @@ function render(s) {
   $("queue").textContent = "Preview " + s.queue.join(" → ");
   const other = s.side==="white"?"black":"white";
   const mine = s.turn === s.side;
-  $("top").textContent = s.waiting ? "Open seat" : title(other);
+  $("top").textContent = s.bot ? s.bot.name : s.waiting ? "Open seat" : title(other);
+  $("link").hidden = !!s.bot;
+  $("fresh").textContent = s.bot ? "New opponent" : "New game";
   $("bottom").textContent = s.waiting ? "You" : title(s.side)+" · You";
   $("topPiece").hidden = $("bottomPiece").hidden = s.waiting;
   $("topPiece").src = "/"+other[0]+"K.svg";
@@ -97,8 +99,9 @@ function render(s) {
   $("topStatus").textContent = !mine && !s.result ? "●  To move" : "";
   $("bottomStatus").textContent = mine && !s.waiting && !s.result ? "●  To move" : "";
   $("role").textContent = s.waiting ? "COLORS PENDING" : "YOU PLAY "+s.side.toUpperCase();
+  if (s.bot) $("role").textContent += " · BOT ≈ "+s.bot.elo+" ELO";
   $("status").textContent = s.result || (s.waiting ? "Waiting for a friend" :
-    (mine ? "Your move" : title(other)+" to move") + (s.check ? " · Check" : ""));
+    (mine ? "Your move" : s.bot ? s.bot.name+" is thinking" : title(other)+" to move") + (s.check ? " · Check" : ""));
   $("copy").textContent = s.id;
   $("copy").title = "Copy session ID";
   $("notice").textContent = s.waiting ? "Share the link or ID. White is chosen at random when your friend joins." :
@@ -107,7 +110,7 @@ function render(s) {
   $("actions").hidden = s.waiting;
   $("history").textContent = s.history.map((m,i)=> i%2 ? m+"\n" : String(i/2+1).padStart(3)+".  "+m.padEnd(10)).join("") || "No moves yet";
   $("history").scrollTop = $("history").scrollHeight;
-  $("draw").hidden = !!s.result || s.offer === s.side || (!mine && !s.offer);
+  $("draw").hidden = !!s.bot || !!s.result || s.offer === s.side || (!mine && !s.offer);
   $("draw").textContent = s.offer === other ? "Accept draw" : "Offer draw";
   $("resign").hidden = !!s.result;
   $("claim").hidden = !s.claim;
@@ -116,9 +119,9 @@ function render(s) {
   board();
 }
 
-async function request(action, move="", id=state?.id, restoredKey) {
+async function request(action, move="", id=state?.id, restoredKey, elo) {
   const poll = action==="sync";
-  const name = action==="create" && !state ? $("name").value.trim() : "";
+  const name = action==="create" && !state && !elo ? $("name").value.trim() : "";
   if (name && !validID.test(name)) {
     $("error").textContent = "Use 3–20 letters or digits for your name.";
     return;
@@ -135,12 +138,13 @@ async function request(action, move="", id=state?.id, restoredKey) {
   try {
     const response = await fetch("/game", {
       method:"POST", headers:{"Content-Type":"application/json","X-Player":credential},
-      body:JSON.stringify({action,id,name:name||undefined,move,revision:state?.revision??0,version:state?.version ?? -1}),
+      body:JSON.stringify({action,id,elo,name:name||undefined,move,revision:state?.revision??0,version:state?.version ?? -1}),
       signal:AbortSignal.timeout(10000)
     });
     const data = await response.json();
     if (poll && state?.id !== id) return;
     if (!response.ok) {
+      if (response.status === 503) disconnected = true;
       if (name && response.status === 409) localStorage.removeItem(pending);
       if (poll && [403,404].includes(response.status)) {
         state = null;
@@ -173,8 +177,26 @@ async function request(action, move="", id=state?.id, restoredKey) {
   }
 }
 
+function rating(input) {
+  const value = input.value.trim();
+  return /^[1-9][0-9]{2,3}$/.test(value) && +value >= 300 && +value <= 3000 ? +value : undefined;
+}
+
+for (const [field, button] of [["name","create"], ["code","join"]]) {
+  const label = $(button).textContent;
+  $(field).oninput = ()=>{
+    const elo = rating($(field));
+    $(button).textContent = elo ? "Play computer · "+elo+" Elo" : label;
+  };
+}
+$("name").onkeydown = e=>{
+  if (e.key === "Enter") $("create").click();
+};
 $("create").onclick = $("fresh").onclick = ()=>{
-  if (!sending) invitePlayer(request("create"));
+  if (sending) return;
+  const elo = state ? state.bot?.elo : rating($("name"));
+  if (elo) return request("create","",undefined,undefined,elo);
+  invitePlayer(request("create"));
 };
 $("again").onclick = ()=>request("rematch");
 $("link").onclick = ()=>invitePlayer(Promise.resolve(state));
@@ -207,6 +229,9 @@ $("draw").onclick = ()=>request(state.offer ? "accept" : "offer");
 $("claim").onclick = ()=>request("claim");
 document.querySelector("form").onsubmit = e=>{
   e.preventDefault();
+  const elo = rating($("code"));
+  if (elo && location.hash.slice(1) !== $("code").value.trim())
+    return request("create","",undefined,undefined,elo);
   request("join","",$("code").value.toUpperCase().replace(/[\s-]/g,""));
 };
 $("copy").onclick = async ()=>{

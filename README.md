@@ -2,6 +2,15 @@
 
 [Play online](https://onlinechess-production-62a22e0a.up.railway.app) · Untimed standard chess for two browsers.
 
+Enter a whole number from **300 to 3000** in either lobby field for a computer game.
+The server chooses colors randomly and gives each opponent a fictional name.
+New opponent keeps the level. Rematch keeps the opponent and redraws colors.
+The computer replies on the next browser poll, so a closed game resumes when reopened.
+Strength is approximate. Stockfish's UCI Elo setting and a short search budget control
+play. Below its rating floor, an increasing fraction of moves are random legal moves.
+These are practice levels without measured tournament ratings. Existing numeric
+reservations can still be opened via saved links.
+
 Click **New game** to copy the full invitation URL and open the sharing card.
 Choose Text (SMS), Email, Discord, WhatsApp, Telegram or the device share menu.
 Discord uses the mobile share menu where available. On desktop, paste the copied link in direct messages.
@@ -21,7 +30,7 @@ show a private preview. The server checks each move on the projected board witho
 assuming an opponent move, then checks again on the real board after each reply.
 An illegal move cancels the remaining queue. Clear cancels it manually.
 Submitted premoves remain active even when the browser is closed.
-There are no accounts, spectators, clocks or computer opponents.
+There are no accounts, spectators or clocks.
 
 Click or tap a piece and a highlighted destination. Castle by moving the king two squares.
 Promotion offers all four pieces. The server replays the game and verifies each move
@@ -31,6 +40,9 @@ the library's insufficient-material detection may require an agreed draw.
 
 ## Run
 
+For computer games install [Stockfish](https://stockfishchess.org/download/) and set
+`STOCKFISH_PATH` to the executable or put it on PATH. Docker installs Debian's
+[Stockfish package](https://packages.debian.org/trixie/stockfish) (GPL v3).
 Use Python 3.14. From the project directory run
 
     python -m pip install -r requirements.txt
@@ -49,6 +61,8 @@ The client polls every 1.5 seconds. This is intended for casual play with friend
     python smoke.py http://localhost:8000
 
 The smoke test requires Microsoft Edge and creates one session that expires normally.
+Add `--computer` to verify both lobby fields against Stockfish at 300 and 3000,
+including a legal reply and reload for each game.
 Use the optional `--test-name` flag only with a disposable localhost database.
 It also tests private backup and restore by permanently reserving TeamBlue.
 
