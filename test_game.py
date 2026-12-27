@@ -211,6 +211,17 @@ class Games(unittest.TestCase):
             self.send("a","sync",status=503)
         self.assertEqual([],self.send("a","join")["history"])
 
+    def test_player_names_follow_seats(self):
+        self.state = self.send("a","rename",display="Alex\nVale")
+        self.state = self.send("b","rename",display="Sam Reed")
+        self.assertEqual({"white":"Alex Vale","black":"Sam Reed"},self.state["players"])
+        self.send("c","rename",display="Third",status=403)
+        self.send("a","rename",display="x"*33,status=422)
+        self.state = self.send("a","resign")
+        with patch("main.secrets.randbelow", return_value=1):
+            new = self.send("b","rematch")
+        self.assertEqual({"white":"Sam Reed","black":"Alex Vale"},new["players"])
+
     def test_expiry(self):
         with patch("main.time.time", return_value=self.state["expires"]):
             self.send("a","join",status=404)

@@ -60,6 +60,14 @@ input::placeholder{text-transform:none;letter-spacing:0;color:#97a5a5;font-weigh
 .note{margin-top:24px}
 .share,.row{gap:8px}.row button,.share button{font-size:14px}
 #copy{letter-spacing:1px;background:#101819;color:var(--mint);font:700 18px monospace}
+#players{font-size:14px;line-height:1.7;margin-bottom:8px;color:var(--muted);overflow-wrap:anywhere}
+#players button{font:inherit;color:var(--mint);width:auto;max-width:100%;padding:0;background:none;border:none;text-align:left;overflow-wrap:anywhere}
+#moveText{display:block;width:100%;height:40vh;margin-bottom:14px;padding:10px}
+.player b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.player small{white-space:nowrap}
+.move-header{display:flex;align-items:center;justify-content:space-between;font-size:14px;margin-bottom:6px}
+#copyMoves{width:auto;font-size:13px;padding:7px 12px;color:var(--mint)}
+#copyMoves:disabled{opacity:.55}
 #history{height:130px;overflow:auto;background:#121b1c;border-radius:8px;margin-bottom:14px;font:15px/2 monospace;padding:5px 12px;white-space:pre}
 #choices img{width:50px}
 #error:not(:empty){margin-top:16px;color:#ffbb99}

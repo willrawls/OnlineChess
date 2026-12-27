@@ -76,6 +76,35 @@ function pick(sq) {
   $(sq).focus({preventScroll:true});
 }
 
+function playerName(s, color) {
+  return s.players?.[color] || (s.side === color ? "You" : "Opponent");
+}
+
+function renderPlayers(s) {
+  $("players").replaceChildren(...["white","black"].map(color=>{
+    const row = document.createElement("div");
+    row.append(title(color)+": ");
+    const name = playerName(s, color);
+    if (s.side === color) {
+      const edit = document.createElement("button");
+      edit.id = "editName";
+      edit.textContent = name+" ✎";
+      edit.title = "Edit your display name";
+      edit.onclick = ()=>{
+        const value = prompt("Your name for this session (visible to your opponent, 32 characters max)",s.players?.[color] || "");
+        if (value === null) return;
+        if ([...value].length > 32) {
+          $("error").textContent = "Use at most 32 characters for your name.";
+          return;
+        }
+        request("rename", "", s.id, undefined, undefined, value);
+      };
+      row.append(edit);
+    } else row.append(name);
+    return row;
+  }));
+}
+
 function render(s) {
   state = s;
   selected = null;
@@ -89,10 +118,10 @@ function render(s) {
   $("queue").textContent = "Preview " + s.queue.join(" → ");
   const other = s.side==="white"?"black":"white";
   const mine = s.turn === s.side;
-  $("top").textContent = s.bot ? s.bot.name : s.waiting ? "Open seat" : title(other);
+  $("top").textContent = s.waiting ? "Open seat" : s.players?.[other] || s.bot?.name || title(other);
   $("link").hidden = !!s.bot;
   $("fresh").textContent = s.bot ? "New opponent" : "New game";
-  $("bottom").textContent = s.waiting ? "You" : title(s.side)+" · You";
+  $("bottom").textContent = s.waiting ? "You" : title(s.side)+" · "+playerName(s,s.side);
   $("topPiece").hidden = $("bottomPiece").hidden = s.waiting;
   $("topPiece").src = "/"+other[0]+"K.svg";
   $("bottomPiece").src = "/"+s.side[0]+"K.svg";
@@ -109,6 +138,9 @@ function render(s) {
     s.offer ? "Draw offered." : mine ? "Select a piece to see legal moves." : s.queue.length === 2 ? "Both premoves queued." : "Queue up to two premoves while you wait.";
   $("actions").hidden = s.waiting;
   $("history").textContent = s.history.map((m,i)=> i%2 ? m+"\n" : String(i/2+1).padStart(3)+".  "+m.padEnd(10)).join("") || "No moves yet";
+  renderPlayers(s);
+  $("copyMoves").disabled = !s.history.length;
+  $("copyMoves").textContent = "Copy moves";
   $("history").scrollTop = $("history").scrollHeight;
   $("draw").hidden = !!s.bot || !!s.result || s.offer === s.side || (!mine && !s.offer);
   $("draw").textContent = s.offer === other ? "Accept draw" : "Offer draw";
@@ -119,7 +151,7 @@ function render(s) {
   board();
 }
 
-async function request(action, move="", id=state?.id, restoredKey, elo) {
+async function request(action, move="", id=state?.id, restoredKey, elo, display) {
   const poll = action==="sync";
   const name = action==="create" && !state && !elo ? $("name").value.trim() : "";
   if (name && !validID.test(name)) {
@@ -138,7 +170,7 @@ async function request(action, move="", id=state?.id, restoredKey, elo) {
   try {
     const response = await fetch("/game", {
       method:"POST", headers:{"Content-Type":"application/json","X-Player":credential},
-      body:JSON.stringify({action,id,elo,name:name||undefined,move,revision:state?.revision??0,version:state?.version ?? -1}),
+      body:JSON.stringify({action,id,elo,display,name:name||undefined,move,revision:state?.revision??0,version:state?.version ?? -1}),
       signal:AbortSignal.timeout(10000)
     });
     const data = await response.json();
@@ -233,6 +265,24 @@ document.querySelector("form").onsubmit = e=>{
   if (elo && location.hash.slice(1) !== $("code").value.trim())
     return request("create","",undefined,undefined,elo);
   request("join","",$("code").value.toUpperCase().replace(/[\s-]/g,""));
+};
+let copyMovesTimer;
+$("copyMoves").onclick = async ()=>{
+  const button = $("copyMoves");
+  const names = ["white","black"].map(color=>title(color)+": "+playerName(state,color));
+  const text = names.join("\n")+"\n\n"+state.history.map((move, i) =>
+    i % 2 ? " "+move : (i ? "\n" : "")+(i/2+1)+". "+move
+  ).join("");
+  clearTimeout(copyMovesTimer);
+  try {
+    await navigator.clipboard.writeText(text);
+    button.textContent = "Copied!";
+  } catch {
+    $("moveText").value = text;
+    $("manualMoves").showModal();
+    $("moveText").select();
+  }
+  copyMovesTimer = setTimeout(()=>button.textContent = "Copy moves", 2500);
 };
 $("copy").onclick = async ()=>{
   const id = state.id;

@@ -37,7 +37,10 @@
 <button id="backup" hidden>Save private name key</button>
 <p id="notice" aria-live="polite"></p>
 <div id="pending" hidden><span id="queue"></span><button id="cancel">Clear</button></div>
-<div id="actions"><label>Moves</label><div id="history"></div>
+<div id="actions">
+<div class="move-header"><strong>Moves</strong><button id="copyMoves" aria-live="polite" disabled>Copy moves</button></div>
+<div id="players"></div>
+<div id="history"></div>
 <div class="row"><button id="draw">Offer draw</button><button id="claim" hidden>Claim draw</button><button id="resign">Resign</button></div></div>
 <button class="primary" id="again" hidden>Rematch</button>
 <button id="fresh">New game</button>
@@ -46,6 +49,7 @@
 <div id="error" role="alert"></div>
 </aside>
 </main>
+<dialog id="manualMoves"><h2>Copy moves</h2><textarea readonly id="moveText" aria-label="Moves to copy"></textarea><form method="dialog"><button>Done</button></form></dialog>
 <dialog id="invite" aria-labelledby="inviteHeading">
 <div class="eyebrow">ONLINE CHESS</div>
 <h2 id="inviteHeading">Invite a friend</h2>

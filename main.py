@@ -50,6 +50,7 @@ class Action(BaseModel):
     action: str = "sync"
     version: int = -1
     revision: int = 0
+    display: str = Field(default="", max_length=32)
     elo: int | None = Field(default=None, ge=300, le=3000, strict=True)
     move: str = Field(default="", max_length=5)
 
@@ -244,7 +245,9 @@ def game(req: Action, x_player: str = Header(pattern="^[a-f0-9]{64}$")):
         elif req.action not in ("join", "sync", "create", "restore"):
             if req.version != room["version"]:
                 raise HTTPException(409, "Position changed. Try again.")
-            if req.action == "rematch" and room["result"]:
+            if req.action == "rename":
+                room.setdefault("players", {})[player] = " ".join(req.display.split())
+            elif req.action == "rematch" and room["result"]:
                 room.update(moves=[], result=None, offer=None, queues={}, revisions={}, cancelled=None)
                 expires = int(time.time()) + WEEK
                 assign_colors(room)
@@ -269,7 +272,10 @@ def game(req: Action, x_player: str = Header(pattern="^[a-f0-9]{64}$")):
     queue = room.get("queues", {}).get(side, [])
     future, choices = preview(board, side, queue) if active and not mine else (board, [])
     owner = room.get("owner") == player
-    return dict(id=room.get("label", code), owner=owner, bot=room.get("bot"),
+    names = {color: room.get("players", {}).get(room[color], "") for color in ("white", "black")}
+    if room.get("bot"):
+        names["black" if side == "white" else "white"] = room["bot"]["name"]
+    return dict(players=names, id=room.get("label", code), owner=owner, bot=room.get("bot"),
                 queue=queue, revision=room.get("revisions", {}).get(side, 0),
                 cancelled=room.get("cancelled") == side, choices=choices,
                 projected={chess.square_name(i): p.symbol() for i,p in future.piece_map().items()} if queue else {},

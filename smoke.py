@@ -45,6 +45,11 @@ with sync_playwright() as p:
     def move(page, m):
         page.click("#"+m[:2])
         page.click("#"+m[2:]+".target")
+    for page, name in [(a,"Alex Vale"),(b,"Sam Reed")]:
+        page.once("dialog", lambda dialog: dialog.accept(name))
+        page.click("#editName")
+        for client in (a,b):
+            expect(client.locator("#players")).to_contain_text(name,timeout=8000)
     move(b, "e7e5")
     expect(b.locator("#queue")).to_contain_text("e7e5")
     move(b, "d8h4")
@@ -58,12 +63,18 @@ with sync_playwright() as p:
     for page in [a,b]:
         expect(page.locator("#status")).to_have_text("Black wins by checkmate",timeout=10000)
         page.wait_for_function("Array.from(document.images).every(i=>i.naturalWidth>0)")
+        page.context.grant_permissions(["clipboard-read","clipboard-write"])
+        page.bring_to_front()
+        page.click("#copyMoves")
+        expect(page.locator("#copyMoves")).to_have_text("Copied!")
+        assert page.evaluate("navigator.clipboard.readText()").splitlines() == ["White: Alex Vale","Black: Sam Reed","","1. f3 e5","2. g4 Qh4#"]
     b.click("#again")
     for page in (a,b):
         expect(page.locator("#history")).to_have_text("No moves yet", timeout=10000)
         expect(page.locator("#copy")).to_have_text(code)
+        expect(page.locator("#copyMoves")).to_be_disabled()
     assert {p.inner_text("#role") for p in (a,b)} == {"YOU PLAY WHITE","YOU PLAY BLACK"}
-    print("Clipboard, share URLs, two premoves, two players, mobile layout, mate, reload, pieces and rematch OK")
+    print("Move list clipboard, share URLs, two premoves, two players, mobile layout, mate, reload, pieces and rematch OK")
     if "--test-name" in sys.argv and sys.argv[1].startswith("http://127.0.0.1:"):
         owner = browser.new_page(viewport={"width":360,"height":740}, user_agent="Android Mobile")
         owner.add_init_script("""Object.defineProperty(navigator, "clipboard", {value:undefined});
@@ -117,6 +128,12 @@ with sync_playwright() as p:
             cpu.click("#e4.target" if side=="White" else "#e5.target")
             expect(cpu.locator("#history")).to_contain_text("e4" if side=="White" else "e5")
             expect(cpu.locator("#status")).to_contain_text("Your move", timeout=20000)
+            expect(cpu.locator("#players")).to_contain_text(name)
+            cpu.context.grant_permissions(["clipboard-read","clipboard-write"])
+            cpu.bring_to_front()
+            cpu.click("#copyMoves")
+            expect(cpu.locator("#copyMoves")).to_have_text("Copied!")
+            assert name in cpu.evaluate("navigator.clipboard.readText()").splitlines()[int(side=="White")]
             moves = cpu.inner_text("#history")
             cpu.reload()
             expect(cpu.locator("#top")).to_have_text(name)
