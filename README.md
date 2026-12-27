@@ -2,24 +2,26 @@
 
 [Play online](https://onlinechess-production-62a22e0a.up.railway.app) · Untimed standard chess for two browsers.
 
-Enter a whole number from **300 to 3000** in either lobby field for a computer game.
+Enter a whole number from **300 to 3000** in the session field for a computer game.
 The server chooses colors randomly and gives each opponent a fictional name.
-New opponent keeps the level. Rematch keeps the opponent and redraws colors.
+Enter another rating to change the level. Rematch keeps the opponent and redraws colors.
 The computer replies on the next browser poll, so a closed game resumes when reopened.
 Strength is approximate. Stockfish's UCI Elo setting and a short search budget control
 play. Below its rating floor, an increasing fraction of moves are random legal moves.
 These are practice levels without measured tournament ratings. Existing numeric
 reservations can still be opened via saved links.
 
-Click **New game** to copy the full invitation URL and open the sharing card.
+Use **New/Join Game** to open an ID, create a name, or join a pasted link.
+Leave the field blank for a new random invitation. A rating changes the button to **Begin**.
+**Copy moves** exports White, Black and numbered moves as plain ASCII with line breaks.
 Choose Text (SMS), Email, Discord, WhatsApp, Telegram or the device share menu.
 Discord uses the mobile share menu where available. On desktop, paste the copied link in direct messages.
-If clipboard access is blocked, select and copy the displayed URL. **Share link** reopens the card.
+If clipboard access is blocked, select and copy the displayed URL. Submit the current human game ID again to reopen the card.
 The server randomly assigns White when the second player joins.
-During play, New game creates a separate session. Use Back to return to the original game.
+During play, clearing the field and submitting creates a separate session. Use Back to return to the original game.
 After a game ends, Rematch starts a rematch with freshly randomized colors in the same session.
 Each move (including an automatic premove) and each rematch renews the seven-day deadline. Save the link and use the same browser profile to resume.
-Use the optional name field for a permanent, case-insensitive ID (3–20 letters or digits).
+Use the session field for a permanent, case-insensitive ID (3–20 letters or digits).
 After seven days without moves, the game expires and only its owner can reopen the name.
 Use **Save private name key** and keep the file private. **Restore a saved name** loads
 that key in another browser. Other seats are tied to local browser storage.

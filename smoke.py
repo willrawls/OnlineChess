@@ -21,7 +21,9 @@ with sync_playwright() as p:
     print(a.title(), a.locator(".square img").count())
     a.context.grant_permissions(["clipboard-read","clipboard-write"])
     a.bring_to_front()
-    a.click("#create")
+    expect(a.locator("#link")).to_have_text("New/Join Game")
+    assert not a.locator("#create,#fresh,#join,#name").count()
+    a.click("#link")
     expect(a.locator("#copyStatus")).to_have_text("Link copied to clipboard.")
     link = a.url
     assert a.evaluate("navigator.clipboard.readText()") == link
@@ -35,12 +37,13 @@ with sync_playwright() as p:
     a.click("#link")
     expect(a.locator("#address")).to_have_text(link)
     a.click("#invite button:text('Done')")
-    a.wait_for_selector("#copy")
-    code = a.inner_text("#copy")
+    code = a.input_value("#code")
     assert link.endswith("/#"+code)
-    b.goto(link)
-    expect(b.locator("#code")).to_have_value(code)
-    b.click("#join")
+    b.goto(sys.argv[1])
+    b.fill("#code",code)
+    b.click("#link")
+    expect(b.locator("#role")).to_contain_text("YOU PLAY")
+    expect(b.locator("#invite")).to_be_hidden()
     expect(a.locator("#role")).not_to_have_text("COLORS PENDING")
     if a.inner_text("#role") == "YOU PLAY BLACK":
         a,b = b,a
@@ -65,6 +68,8 @@ with sync_playwright() as p:
     expect(a.locator("#pending")).to_be_hidden()
     for page in (a,b):
         assert page.evaluate("played.length") == 0
+    b.fill("#code","1700")
+    expect(b.locator("#link")).to_have_text("Begin")
     move(a, "f2f3")
     expect(a.locator("#history")).to_contain_text("e5")
     move(a, "g2g4")
@@ -74,6 +79,9 @@ with sync_playwright() as p:
         sounds = page.evaluate("played")
         assert len(sounds) == 4 and sounds[-1][0] > 0.7, sounds
         assert sounds[1][1] - sounds[0][1] >= 0.2
+    expect(b.locator("#code")).to_have_value("1700")
+    b.fill("#code", code)
+    expect(b.locator("#link")).to_have_text("New/Join Game")
     a.click("#sound")
     a.reload()
     expect(a.locator("#sound")).to_have_text("Sound off")
@@ -86,10 +94,19 @@ with sync_playwright() as p:
         page.click("#copyMoves")
         expect(page.locator("#copyMoves")).to_have_text("Copied!")
         assert page.evaluate("navigator.clipboard.readText()").splitlines() == ["White: Alex Vale","Black: Sam Reed","","1. f3 e5","2. g4 Qh4#"]
+    a.once("dialog",lambda dialog: dialog.accept("Alex%20Vale%A0Team%0AOne"))
+    a.click("#editName")
+    for page in (a,b):
+        expect(page.locator("#players")).to_contain_text("Alex%20Vale")
+    a.bring_to_front()
+    a.click("#copyMoves")
+    expect(a.locator("#copyMoves")).to_have_text("Copied!")
+    plain = a.evaluate("navigator.clipboard.readText()")
+    assert plain.isascii() and plain.splitlines()[:4] == ["White: Alex Vale","Team","One","Black: Sam Reed"], plain
     b.click("#again")
     for page in (a,b):
         expect(page.locator("#history")).to_have_text("No moves yet", timeout=10000)
-        expect(page.locator("#copy")).to_have_text(code)
+        expect(page.locator("#code")).to_have_value(code)
         expect(page.locator("#copyMoves")).to_be_disabled()
     assert {p.inner_text("#role") for p in (a,b)} == {"YOU PLAY WHITE","YOU PLAY BLACK"}
     for page in (a,b):
@@ -108,9 +125,9 @@ with sync_playwright() as p:
             Object.defineProperty(navigator, "share", {value:async data=>window.shared=data});
             Object.defineProperty(navigator, "canShare", {value:()=>true});""")
         owner.goto(sys.argv[1])
-        owner.fill("#name","TeamBlue")
-        owner.click("#create")
-        expect(owner.locator("#copy")).to_have_text("TeamBlue")
+        owner.fill("#code","TeamBlue")
+        owner.click("#link")
+        expect(owner.locator("#code")).to_have_value("TeamBlue")
         expect(owner.locator("#copyStatus")).to_contain_text("manually")
         assert owner.inner_text("#address") == sys.argv[1]+"/#TeamBlue"
         assert owner.locator("#invite").evaluate("el=>el.scrollWidth<=el.clientWidth")
@@ -125,28 +142,30 @@ with sync_playwright() as p:
         expect(restored.locator("#backup")).to_be_visible()
         restored.goto(sys.argv[1])
         restored.click("#saved button")
-        expect(restored.locator("#copy")).to_have_text("TeamBlue")
+        expect(restored.locator("#code")).to_have_value("TeamBlue")
         guest = browser.new_page()
-        guest.goto(sys.argv[1]+"/#teamblue")
-        guest.click("#join")
+        guest.goto(sys.argv[1])
+        guest.fill("#code",sys.argv[1]+"/#teamblue")
+        guest.press("#code","Enter")
         expect(guest.locator("#role")).to_contain_text("YOU PLAY")
         expect(guest.locator("#backup")).to_be_hidden()
-        owner.click("#fresh")
+        owner.fill("#code","")
+        owner.click("#link")
         expect(owner.locator("#invite")).to_be_visible()
         assert owner.url != guest.url and owner.inner_text("#address") == owner.url
-        assert owner.inner_text("#copy") != "TeamBlue"
+        assert owner.input_value("#code") != "TeamBlue"
         print("Mobile share, blocked clipboard, fresh invitation OK")
         print("Name backup, restore, saved shortcut and guest link OK")
     if "--computer" in sys.argv:
-        for field, button, elo in [("name","create","300"), ("code","join","3000")]:
+        for elo in ["300","3000"]:
             cpu = browser.new_page(viewport={"width":390,"height":844})
             cpu.goto(sys.argv[1])
-            cpu.fill("#"+field, elo)
-            expect(cpu.locator("#"+button)).to_contain_text("Play computer")
-            cpu.click("#"+button)
+            cpu.fill("#code", elo)
+            expect(cpu.locator("#link")).to_have_text("Begin")
+            cpu.click("#link")
             expect(cpu.locator("#role")).to_contain_text(elo+" ELO")
             expect(cpu.locator("#invite")).to_be_hidden()
-            expect(cpu.locator("#link")).to_be_hidden()
+            expect(cpu.locator("#link")).to_have_text("New/Join Game")
             expect(cpu.locator("#status")).to_contain_text("Your move", timeout=20000)
             name = cpu.inner_text("#top")
             assert len(name.split()) == 2

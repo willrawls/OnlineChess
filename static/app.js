@@ -107,12 +107,17 @@ function renderPlayers(s) {
 
 function render(s) {
   chessAudio.update(state, s);
+  if (state?.id !== s.id) {
+    $("code").value = s.id;
+  }
   state = s;
   selected = null;
   $("promotion").close();
-  $("lobby").hidden = true;
+  $("lobby").hidden = $("recovery").hidden = true;
+  $("roomHeading").hidden = false;
   $("room").hidden = false;
   history.replaceState(null,"","/#"+s.id);
+  updateAction();
   localStorage.setItem("joined:"+s.id.toUpperCase(),"1");
   $("backup").hidden = !s.owner;
   $("pending").hidden = !s.queue.length;
@@ -120,8 +125,6 @@ function render(s) {
   const other = s.side==="white"?"black":"white";
   const mine = s.turn === s.side;
   $("top").textContent = s.waiting ? "Open seat" : s.players?.[other] || s.bot?.name || title(other);
-  $("link").hidden = !!s.bot;
-  $("fresh").textContent = s.bot ? "New opponent" : "New game";
   $("bottom").textContent = s.waiting ? "You" : title(s.side)+" · "+playerName(s,s.side);
   $("topPiece").hidden = $("bottomPiece").hidden = s.waiting;
   $("topPiece").src = "/"+other[0]+"K.svg";
@@ -132,8 +135,6 @@ function render(s) {
   if (s.bot) $("role").textContent += " · BOT ≈ "+s.bot.elo+" ELO";
   $("status").textContent = s.result || (s.waiting ? "Waiting for a friend" :
     (mine ? "Your move" : s.bot ? s.bot.name+" is thinking" : title(other)+" to move") + (s.check ? " · Check" : ""));
-  $("copy").textContent = s.id;
-  $("copy").title = "Copy session ID";
   $("notice").textContent = s.waiting ? "Share the link or ID. White is chosen at random when your friend joins." :
     s.result ? "" : s.cancelled ? "Premove cancelled. " + (mine ? "Your move." : "Waiting for your opponent.") : s.offer === other ? "Draw offered. Accept or move to decline." :
     s.offer ? "Draw offered." : mine ? "Select a piece to see legal moves." : s.queue.length === 2 ? "Both premoves queued." : "Queue up to two premoves while you wait.";
@@ -154,7 +155,10 @@ function render(s) {
 
 async function request(action, move="", id=state?.id, restoredKey, elo, display) {
   const poll = action==="sync";
-  const name = action==="create" && !state && !elo ? $("name").value.trim() : "";
+  const open = action==="open";
+  const name = action==="named" ? id : "";
+  if (name) action = "create";
+  if (open) action = "join";
   if (name && !validID.test(name)) {
     $("error").textContent = "Use 3–20 letters or digits for your name.";
     return;
@@ -176,6 +180,10 @@ async function request(action, move="", id=state?.id, restoredKey, elo, display)
     });
     const data = await response.json();
     if (poll && state?.id !== id) return;
+    if (open && response.status === 404) {
+      sending = false;
+      return await request("named","",id);
+    }
     if (!response.ok) {
       if (response.status === 503) disconnected = true;
       if (name && response.status === 409) localStorage.removeItem(pending);
@@ -197,7 +205,7 @@ async function request(action, move="", id=state?.id, restoredKey, elo, display)
     }
     if (disconnected) $("error").textContent = "";
     disconnected = false;
-    if (action === "create" && state) history.pushState(null, "", "/");
+    if (state && !data.unchanged && data.id !== state.id) history.pushState(null, "", "/");
     if (!data.unchanged && (!state || data.id !== state.id || data.version > state.version ||
         (data.version === state.version && data.revision >= state.revision))) render(data);
     return data;
@@ -215,24 +223,35 @@ function rating(input) {
   return /^[1-9][0-9]{2,3}$/.test(value) && +value >= 300 && +value <= 3000 ? +value : undefined;
 }
 
-for (const [field, button] of [["name","create"], ["code","join"]]) {
-  const label = $(button).textContent;
-  $(field).oninput = ()=>{
-    const elo = rating($(field));
-    $(button).textContent = elo ? "Play computer · "+elo+" Elo" : label;
-  };
+function updateAction() {
+  $("link").textContent = rating($("code")) && location.hash.slice(1) !== $("code").value.trim() ? "Begin" : "New/Join Game";
 }
-$("name").onkeydown = e=>{
-  if (e.key === "Enter") $("create").click();
-};
-$("create").onclick = $("fresh").onclick = ()=>{
+$("code").oninput = updateAction;
+$("sessionForm").onsubmit = e=>{
+  e.preventDefault();
   if (sending) return;
-  const elo = state ? state.bot?.elo : rating($("name"));
-  if (elo) return request("create","",undefined,undefined,elo);
-  invitePlayer(request("create"));
+  const value = $("code").value.trim();
+  const elo = rating($("code"));
+  if (elo && location.hash.slice(1) !== value) return request("create","",undefined,undefined,elo);
+  if (!value) return invitePlayer(request("create"));
+  const shared = value.includes("#");
+  const id = shared ? value.slice(value.lastIndexOf("#")+1) : value;
+  if (!validID.test(id)) {
+    $("error").textContent = "Enter a 3–20 character ID using letters and digits, a game link, or an Elo rating.";
+    return;
+  }
+  if (state?.id.toUpperCase() === id.toUpperCase()) {
+    $("code").value = state.id;
+    updateAction();
+    $("error").textContent = "";
+    if (!state.bot) invitePlayer(Promise.resolve(state));
+    else $("error").textContent = "Already playing this game. Enter a rating to start another.";
+    return;
+  }
+  if (shared || location.hash.slice(1).toUpperCase() === id.toUpperCase()) return request("join","",id);
+  invitePlayer(request("open","",id).then(game=>game?.waiting ? game : null));
 };
 $("again").onclick = ()=>request("rematch");
-$("link").onclick = ()=>invitePlayer(Promise.resolve(state));
 $("cancel").onclick = ()=>request("cancel");
 $("backup").onclick = ()=>{
   const data = {id:state.id, key:localStorage.getItem(ownerKey(state.id))};
@@ -260,20 +279,26 @@ $("help").onclick = ()=>$("guide").showModal();
 $("resign").onclick = ()=>{ if(confirm("Resign this game?")) request("resign"); };
 $("draw").onclick = ()=>request(state.offer ? "accept" : "offer");
 $("claim").onclick = ()=>request("claim");
-document.querySelector("form").onsubmit = e=>{
-  e.preventDefault();
-  const elo = rating($("code"));
-  if (elo && location.hash.slice(1) !== $("code").value.trim())
-    return request("create","",undefined,undefined,elo);
-  request("join","",$("code").value.toUpperCase().replace(/[\s-]/g,""));
-};
+function asciiMoves(text) {
+  // Some pasted names contain URL escapes, nonbreaking spaces or encoded line breaks.
+  return text.replace(/(?:%[a-f\d]{2})+/gi, encoded=>{
+    try { return decodeURIComponent(encoded); }
+    catch { return encoded.replace(/%([a-f\d]{2})/gi, (_,hex)=>String.fromCharCode(parseInt(hex,16))); }
+  }).replace(/&(?:nbsp|#160|#xA0);/gi," ")
+    .replace(/&(?:#10|#x0?A);|<br\s*\/?>/gi,"\n")
+    .replace(/&amp;/gi,"&").replace(/&quot;/gi,'"').replace(/&#39;|&apos;/gi,"'")
+    .replace(/&lt;/gi,"<").replace(/&gt;/gi,">")
+    .replace(/\r\n?|\u00a0/g,"\n")
+    .replace(/[’‘]/g,"'").replace(/[“”]/g,'"').replace(/[–—]/g,"-")
+    .normalize("NFKD").replace(/\p{M}/gu,"").replace(/[^\x20-\x7e\n]/gu,"?");
+}
 let copyMovesTimer;
 $("copyMoves").onclick = async ()=>{
   const button = $("copyMoves");
   const names = ["white","black"].map(color=>title(color)+": "+playerName(state,color));
-  const text = names.join("\n")+"\n\n"+state.history.map((move, i) =>
+  const text = asciiMoves(names.join("\n")+"\n\n"+state.history.map((move, i) =>
     i % 2 ? " "+move : (i ? "\n" : "")+(i/2+1)+". "+move
-  ).join("");
+  ).join(""));
   clearTimeout(copyMovesTimer);
   try {
     await navigator.clipboard.writeText(text);
@@ -285,25 +310,13 @@ $("copyMoves").onclick = async ()=>{
   }
   copyMovesTimer = setTimeout(()=>button.textContent = "Copy moves", 2500);
 };
-$("copy").onclick = async ()=>{
-  const id = state.id;
-  try {
-    await navigator.clipboard.writeText(id);
-    $("copy").textContent = "Copied!";
-    setTimeout(()=>$("copy").textContent = state.id,1400);
-  } catch { prompt("Copy session ID",id); }
-};
 board();
 if (location.search==="?expired") $("error").textContent="Session expired or unavailable.";
 const code = location.hash.slice(1).toUpperCase();
 if (validID.test(code)) {
   $("code").value = code;
   if (localStorage.getItem("joined:"+code) || localStorage.getItem(ownerKey(code))) request("join","",code);
-  else {
-    $("join").className = "primary";
-    $("join").textContent = "Join game →";
-    $("join").focus();
-  }
+  else $("link").focus();
 }
 window.onhashchange = ()=>location.reload();
 setInterval(()=>{ if (state) request("sync"); },1500);
