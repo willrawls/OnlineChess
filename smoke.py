@@ -61,6 +61,40 @@ with sync_playwright() as p:
         page.click("#editName")
         for client in (a,b):
             expect(client.locator("#players")).to_contain_text(name,timeout=8000)
+    # Hold a rejected move open. The board should respond before the server does.
+    a.evaluate("""
+      () => {
+        const original = window.fetch;
+        window.fetch = (...args) => {
+          if (JSON.parse(args[1]?.body || '{}').action !== 'move') return original(...args);
+          window.fetch = original;
+          return new Promise(resolve => window.rejectMove = () =>
+            resolve(new Response(JSON.stringify({detail:'Test rejection'}), {status:409})));
+        };
+      }
+    """)
+    assert a.evaluate("""
+      () => {
+        const piece = document.querySelector('#e2 img');
+        const square = document.querySelector('#e4');
+        document.querySelector('#e2').click();
+        square.click();
+        return square.querySelector('img') === piece && !document.querySelector('#e2 img')
+          && !state.history.length && !played.length;
+      }
+    """)
+    a.evaluate("rejectMove()")
+    expect(a.locator("#e2 img")).to_be_visible()
+    expect(a.locator("#e4 img")).to_have_count(0)
+    expect(a.locator("#history")).to_have_text("No moves yet")
+    assert a.evaluate("""() => {
+        const castle = previewMove({e1:'K',h1:'R'},'e1g1');
+        const ep = previewMove({e5:'P',d5:'p'},'e5d6');
+        const promote = previewMove({b2:'p'},'b2b1n');
+        return castle.g1==='K' && castle.f1==='R' && !castle.h1 && !castle.e1 &&
+          ep.d6==='P' && !ep.d5 && !ep.e5 && promote.b1==='n';
+    }""")
+    print("Immediate piece movement, rejection rollback and special previews OK")
     move(b, "e7e5")
     expect(b.locator("#queue")).to_contain_text("e7e5")
     move(b, "d8h4")

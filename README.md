@@ -60,7 +60,7 @@ Open http://localhost:8000 in two separate browser profiles.
 SQLite defaults to chess.db. The Docker image uses /data/chess.db on a persistent volume.
 Run one service instance with a writable volume. Games expire after seven days of inactivity. Name reservations retain the name and owner key hash.
 Expired sessions are inaccessible immediately and deleted on startup and every minute.
-The client polls every 1.5 seconds. This is intended for casual play with friends.
+The board previews server-listed moves immediately and rolls back rejected requests. Computer replies are requested immediately. While waiting for a move, the visible client checks for replies every 300 ms for 15 seconds, then every 1.5 seconds. This is intended for casual play with friends.
 
 ## Verify
 

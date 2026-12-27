@@ -15,7 +15,36 @@ if (!key) {
 }
 
 const options = () => state.legal.length ? state.legal : state.choices;
-const submitMove = move => request(state.turn === state.side ? "move" : "premove", move);
+// Preview only server-listed moves. Never change the confirmed position or history here.
+function previewMove(pieces, move) {
+  const next = {...pieces};
+  const from = move.slice(0,2), to = move.slice(2,4);
+  const piece = pieces[from];
+  if (piece.toLowerCase() === "p" && from[0] !== to[0] && !pieces[to]) {
+    delete next[to[0]+from[1]]; // en passant
+  }
+  if (piece.toLowerCase() === "k" && from[0] === "e" && "cg".includes(to[0])) {
+    const short = to[0] === "g";
+    const rook = (short ? "h" : "a")+from[1];
+    next[(short ? "f" : "d")+from[1]] = pieces[rook];
+    delete next[rook];
+  }
+  delete next[from];
+  next[to] = move[4] ? (piece === "P" ? move[4].toUpperCase() : move[4]) : piece;
+  return next;
+}
+
+async function submitMove(move) {
+  if (sending || !options().includes(move)) return;
+  const action = state.turn === state.side ? "move" : "premove";
+  selected = null;
+  board(move);
+  const accepted = await request(action, move);
+  if (!accepted) {
+    board();
+    request("sync");
+  }
+}
 const validID = /^[a-zA-Z0-9]{3,20}$/;
 const ownerKey = id => "owner:"+id.toUpperCase();
 for (const item of Object.keys(localStorage)) {
@@ -28,33 +57,64 @@ for (const item of Object.keys(localStorage)) {
   $("saved").append(open);
 }
 
-function board() {
-  const squares = [];
+function board(preview) {
+  const grid = $("board");
+  const flipped = state?.side === "black";
+  const rebuild = grid.dataset.flipped !== String(flipped);
+  const pieces = state?.queue.length ? state.projected : state?.pieces;
+  const shown = preview ? previewMove(pieces, preview) : pieces;
+  // Reuse the already decoded piece image on the destination square.
+  if (preview && !preview[4]) {
+    const icon = $(preview.slice(0,2)).querySelector("img");
+    const destination = $(preview.slice(2,4));
+    destination.querySelector("img")?.remove();
+    destination.append(icon);
+  }
+  const last = preview || state?.last[0];
+  const queued = preview && state.turn !== state.side ? [...state.queue,preview] : state?.queue;
+  if (rebuild) {
+    grid.replaceChildren();
+    grid.dataset.flipped = String(flipped);
+  }
   for (let index=0; index<64; index++) {
-    const n = state?.side === "black" ? 63-index : index;
+    const n = flipped ? 63-index : index;
     const x = n%8, y = 7-Math.floor(n/8);
     const sq = files[x]+(y+1);
-    const p = state ? (state.queue.length ? state.projected : state.pieces)[sq] : initial[y][x];
-    const b = document.createElement("button");
-    b.className = "square" + ((x+y)%2 ? "" : " dark");
-    b.id = sq;
-    b.setAttribute("aria-label",sq + (p ? " "+color(p)+" "+names[p.toLowerCase()] : ""));
-    b.disabled = !state || !options().length;
-    if (index%8 === 0) b.innerHTML = "<i>"+(y+1)+"</i>";
-    if (index>=56) b.innerHTML += "<em>"+files[x]+"</em>";
-    if (p) b.innerHTML += '<img draggable="false" alt="" src="'+image(p)+'">';
-    if (state?.last[0]?.includes(sq)) b.classList.add("last");
-    if (state?.queue.some(m=>m.includes(sq))) b.classList.add("queued");
-    if (state?.check === sq) b.classList.add("check");
-    if (selected === sq) b.classList.add("selected");
-    if (selected && options().some(m=>m.startsWith(selected+sq))) {
-      b.classList.add("target");
-      if (p) b.classList.add("capture");
+    const p = shown ? shown[sq] : initial[y][x];
+    let b = grid.children[index];
+    if (rebuild) {
+      b = document.createElement("button");
+      b.id = sq;
+      b.onclick = () => pick(sq);
+      if (index%8 === 0) b.innerHTML = "<i>"+(y+1)+"</i>";
+      if (index>=56) b.innerHTML += "<em>"+files[x]+"</em>";
+      grid.append(b);
     }
-    b.onclick = () => pick(sq);
-    squares.push(b);
+    if (rebuild || b.dataset.piece !== (p || "")) {
+      b.dataset.piece = p || "";
+      b.setAttribute("aria-label",sq + (p ? " "+color(p)+" "+names[p.toLowerCase()] : ""));
+      const icon = b.querySelector("img");
+      if (!p) icon?.remove();
+      else {
+        const img = icon || new Image();
+        img.draggable = false;
+        img.alt = "";
+        if (img.getAttribute("src") !== image(p)) img.src = image(p);
+        if (!icon) b.append(img);
+      }
+    }
+    const disabled = !state || !options().length;
+    if (b.disabled !== disabled) b.disabled = disabled;
+    let classes = "square" + ((x+y)%2 ? "" : " dark");
+    if (last?.includes(sq)) classes += " last";
+    if (queued?.some(m=>m.includes(sq))) classes += " queued";
+    if (!preview && state?.check === sq) classes += " check";
+    if (selected === sq) classes += " selected";
+    if (selected && options().some(m=>m.startsWith(selected+sq))) {
+      classes += p ? " target capture" : " target";
+    }
+    if (b.className !== classes) b.className = classes;
   }
-  $("board").replaceChildren(...squares);
 }
 
 function pick(sq) {
@@ -106,9 +166,11 @@ function renderPlayers(s) {
 }
 
 function render(s) {
-  chessAudio.update(state, s);
+  const previous = state;
   if (state?.id !== s.id) {
     $("code").value = s.id;
+    history.replaceState(null,"","/#"+s.id);
+    localStorage.setItem("joined:"+s.id.toUpperCase(),"1");
   }
   state = s;
   selected = null;
@@ -116,9 +178,7 @@ function render(s) {
   $("lobby").hidden = $("recovery").hidden = true;
   $("roomHeading").hidden = false;
   $("room").hidden = false;
-  history.replaceState(null,"","/#"+s.id);
   updateAction();
-  localStorage.setItem("joined:"+s.id.toUpperCase(),"1");
   $("backup").hidden = !s.owner;
   $("pending").hidden = !s.queue.length;
   $("queue").textContent = "Preview " + s.queue.join(" → ");
@@ -151,6 +211,8 @@ function render(s) {
   $("again").hidden = !s.result;
   $("expires").textContent = "Expires "+new Date(s.expires*1000).toLocaleString();
   board();
+  chessAudio.update(previous, s);
+  scheduleSync();
 }
 
 async function request(action, move="", id=state?.id, restoredKey, elo, display) {
@@ -319,4 +381,23 @@ if (validID.test(code)) {
   else $("link").focus();
 }
 window.onhashchange = ()=>location.reload();
-setInterval(()=>{ if (state) request("sync"); },1500);
+let syncTimer;
+function scheduleSync() {
+  clearTimeout(syncTimer);
+  if (!state) return;
+  const waiting = !state.result && !state.waiting && state.turn !== state.side;
+  const fastUntil = waiting ? Date.now()+15000 : 0;
+  async function poll() {
+    await request("sync");
+    if (!state) return;
+    // A render may have rescheduled us while this request was in flight.
+    if (syncTimer !== timer) return;
+    const quick = !disconnected && !document.hidden && Date.now() < fastUntil;
+    timer = syncTimer = setTimeout(poll, quick ? 300 : 1500);
+  }
+  const delay = waiting && state.bot ? 0 : waiting ? 300 : 1500;
+  let timer = syncTimer = setTimeout(poll, delay);
+}
+document.addEventListener("visibilitychange", ()=>{
+  if (!document.hidden && state) scheduleSync();
+});
