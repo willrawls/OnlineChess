@@ -60,13 +60,32 @@ def assign_colors(room):
         room["white"], room["black"] = room["black"], room["white"]
 
 
-def position(room):
+def move_sounds(board, move, san):
+    # The board is already advanced. SAN identifies captures, including en passant.
+    cues = []
+    if san.startswith("O-O"):
+        cues.append("castle")
+    elif "x" in san:
+        cues.append("capture")
+    if san.endswith("#"):
+        return cues + ["mate"]
+    targets = board.attacks_mask(move.to_square) & board.occupied_co[board.turn]
+    if targets.bit_count() >= 2:
+        cues.append("fork")
+    if san.endswith("+"):
+        cues.append("check")
+    return cues or ["move"]
+
+
+def position(room, sounds=None):
     board = chess.Board()
     history = []
     for uci in room["moves"]:
         move = chess.Move.from_uci(uci)
         history.append(board.san(move))
         board.push(move)
+        if sounds is not None:
+            sounds.append(move_sounds(board, move, history[-1]))
     return board, history
 
 
@@ -248,6 +267,7 @@ def game(req: Action, x_player: str = Header(pattern="^[a-f0-9]{64}$")):
             if req.action == "rename":
                 room.setdefault("players", {})[player] = " ".join(req.display.split())
             elif req.action == "rematch" and room["result"]:
+                room["round"] = room.get("round", 0) + 1
                 room.update(moves=[], result=None, offer=None, queues={}, revisions={}, cancelled=None)
                 expires = int(time.time()) + WEEK
                 assign_colors(room)
@@ -264,7 +284,8 @@ def game(req: Action, x_player: str = Header(pattern="^[a-f0-9]{64}$")):
                 room["version"] += 1
             db.execute("UPDATE rooms SET data=?,expires=? WHERE id=?", (json.dumps(room), expires, code))
 
-    board, history = position(room)
+    sounds = []
+    board, history = position(room, sounds)
     side = "white" if player == room["white"] else "black"
     active = bool(room["black"]) and not room["result"]
     turn = "white" if board.turn else "black"
@@ -275,7 +296,7 @@ def game(req: Action, x_player: str = Header(pattern="^[a-f0-9]{64}$")):
     names = {color: room.get("players", {}).get(room[color], "") for color in ("white", "black")}
     if room.get("bot"):
         names["black" if side == "white" else "white"] = room["bot"]["name"]
-    return dict(players=names, id=room.get("label", code), owner=owner, bot=room.get("bot"),
+    return dict(sounds=sounds, round=room.get("round", 0), players=names, id=room.get("label", code), owner=owner, bot=room.get("bot"),
                 queue=queue, revision=room.get("revisions", {}).get(side, 0),
                 cancelled=room.get("cancelled") == side, choices=choices,
                 projected={chess.square_name(i): p.symbol() for i,p in future.piece_map().items()} if queue else {},

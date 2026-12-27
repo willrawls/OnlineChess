@@ -65,17 +65,33 @@ class Games(unittest.TestCase):
         self.send("b","move","e7e5",409,version=1)
         self.assertEqual("white",self.send("a","join")["side"])
 
+    def test_sound_events(self):
+        self.moves("e2e4 d7d5 e4d5 g8f6 f1b5")
+        self.assertEqual(["move"], self.state["sounds"][0])
+        self.assertIn("capture", self.state["sounds"][2])
+        self.assertIn("check", self.state["sounds"][-1])
+        self.assertEqual(self.state["sounds"], self.send("b","join")["sounds"])
+
+    def test_fork_sound(self):
+        self.moves("e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 f3g5")
+        self.assertEqual(["fork"], self.state["sounds"][-1])  # f7 and h7
+        self.moves("d7d5 e4d5 f6d5 g5f7")
+        self.assertEqual(["capture","fork"], self.state["sounds"][-1])
+
     def test_mate(self):
         self.moves("f2f3 e7e5 g2g4 d8h4")
+        self.assertEqual(["mate"], self.state["sounds"][-1])
         self.assertEqual("Black wins by checkmate",self.state["result"])
         self.send("a","move","a2a3",409)
 
     def test_castle(self):
         self.moves("e2e4 e7e5 g1f3 b8c6 f1c4 g8f6 e1g1")
+        self.assertEqual(["castle"], self.state["sounds"][-1])
         self.assertEqual("R",self.state["pieces"]["f1"])
 
     def test_en_passant(self):
         self.moves("e2e4 a7a6 e4e5 d7d5 e5d6")
+        self.assertIn("capture", self.state["sounds"][-1])
         self.assertNotIn("d5",self.state["pieces"])
 
     def test_promotion(self):

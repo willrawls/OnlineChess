@@ -25,6 +25,12 @@ Use **Save private name key** and keep the file private. **Restore a saved name*
 that key in another browser. Other seats are tied to local browser storage.
 Anyone who knows or guesses an open ID can join as the opponent.
 
+Use **Sound on** in the header to mute effects on this device. The browser remembers
+the preference. After a click, tap or keypress, newly played moves sound for both
+players. Castling, captures, forks, check and checkmate have distinctive cues.
+A fork means the moved piece attacks at least two opposing pieces, including pawns.
+Checkmate takes precedence over fork and check sounds.
+
 While waiting, queue one or two moves by selecting pieces as usual. Blue squares
 show a private preview. The server checks each move on the projected board without
 assuming an opponent move, then checks again on the real board after each reply.

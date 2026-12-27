@@ -6,6 +6,7 @@
 <link rel="icon" href="/wN.svg">
 <link rel="stylesheet" href="/style.css">
 <header><nav><a href="/" class="brand"><img src="/wN.svg" alt="">Online<span>Chess</span></a>
+<button id="sound" aria-label="Sound effects" aria-pressed="true">Sound on</button>
 <button id="help">How to play</button></nav></header>
 <main>
 <section class="table">
@@ -70,5 +71,6 @@
 <dialog id="guide"><h2>How to play</h2><p>Enter a number from 300 to 3000 in either field to face a computer with a random name and color. Stockfish plays at an approximate strength. Below 1320 it makes more random legal moves.</p><p>Choose New game to copy the invitation link and pick a sharing app. When your friend joins, either player has an equal chance to play White. After the game, Rematch starts a rematch in the same session with colors drawn again.</p><p>Keep your link and return in the same browser. Clearing site data loses your seat. Anyone with the ID can claim an open seat.</p><p>Tap a piece to see legal moves, then tap a destination. To castle, move the king two squares. Choose a piece when promoting a pawn.</p><p>Offer a draw on your turn, then move. Your opponent can accept or continue playing. Each move gives the game another seven days.</p><p>While your opponent thinks, select up to two moves. Blue squares show your private preview. The server plays one after each reply and clears the remaining queue if a move becomes illegal. Use Clear to cancel.</p><p>Choose a name with 3–20 letters or digits. Your reservation survives game expiration. Save your private key to restore the name on another device. Share only the ID or game link.</p><form method="dialog"><button>Got it</button></form></dialog>
 <dialog id="promotion"><h2>Promote pawn</h2><div class="row" id="choices"></div></dialog>
 <script src="/invite.js"></script>
+<script src="/sounds.js"></script>
 <script src="/app.js"></script>
 </html>

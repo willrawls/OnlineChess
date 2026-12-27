@@ -106,6 +106,7 @@ function renderPlayers(s) {
 }
 
 function render(s) {
+  chessAudio.update(state, s);
   state = s;
   selected = null;
   $("promotion").close();

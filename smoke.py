@@ -7,6 +7,14 @@ with sync_playwright() as p:
     a = browser.new_page()
     b = browser.new_page(viewport={"width":390,"height":844})
     for page in [a,b]:
+        page.add_init_script("""
+            window.played = [];
+            const start = AudioBufferSourceNode.prototype.start;
+            AudioBufferSourceNode.prototype.start = function(...args) {
+              window.played.push([this.buffer.duration, args[0]]);
+              return start.apply(this, args);
+            };
+        """)
         page.on("pageerror", lambda e: print(e))
         page.set_default_timeout(12000)
     a.goto(sys.argv[1])
@@ -55,11 +63,21 @@ with sync_playwright() as p:
     move(b, "d8h4")
     expect(b.locator("#queue")).to_contain_text("d8h4")
     expect(a.locator("#pending")).to_be_hidden()
+    for page in (a,b):
+        assert page.evaluate("played.length") == 0
     move(a, "f2f3")
     expect(a.locator("#history")).to_contain_text("e5")
     move(a, "g2g4")
     expect(a.locator("#status")).to_have_text("Black wins by checkmate",timeout=10000)
+    for page in (a,b):
+        page.wait_for_function("played.length >= 4")
+        sounds = page.evaluate("played")
+        assert len(sounds) == 4 and sounds[-1][0] > 0.7, sounds
+        assert sounds[1][1] - sounds[0][1] >= 0.2
+    a.click("#sound")
     a.reload()
+    expect(a.locator("#sound")).to_have_text("Sound off")
+    assert a.evaluate("played.length") == 0
     for page in [a,b]:
         expect(page.locator("#status")).to_have_text("Black wins by checkmate",timeout=10000)
         page.wait_for_function("Array.from(document.images).every(i=>i.naturalWidth>0)")
@@ -74,6 +92,15 @@ with sync_playwright() as p:
         expect(page.locator("#copy")).to_have_text(code)
         expect(page.locator("#copyMoves")).to_be_disabled()
     assert {p.inner_text("#role") for p in (a,b)} == {"YOU PLAY WHITE","YOU PLAY BLACK"}
+    for page in (a,b):
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    white = a if a.inner_text("#role") == "YOU PLAY WHITE" else b
+    move(white, "e2e4")
+    expect(a.locator("#history")).to_contain_text("e4")
+    b.wait_for_function("played.length === 5")
+    assert a.evaluate("played.length") == 0
+    a.click("#sound")
+    print("Move and mate audio, premove timing, mute, reload OK")
     print("Move list clipboard, share URLs, two premoves, two players, mobile layout, mate, reload, pieces and rematch OK")
     if "--test-name" in sys.argv and sys.argv[1].startswith("http://127.0.0.1:"):
         owner = browser.new_page(viewport={"width":360,"height":740}, user_agent="Android Mobile")
